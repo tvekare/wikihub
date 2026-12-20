@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -51,7 +52,7 @@ object Wiki {
             out
         }
 
-    private fun search(service: Service, language: String?, query: String): List<Result> =
+    private suspend fun search(service: Service, language: String?, query: String): List<Result> =
         if (service == Service.COMMONS) searchCommons(query) else searchText(service, language, query)
 
     private fun searchText(service: Service, language: String?, query: String): List<Result> {
@@ -81,29 +82,41 @@ object Wiki {
         return out
     }
 
-    private fun searchCommons(query: String): List<Result> {
+    private suspend fun searchCommons(query: String): List<Result> {
         val url =
             "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
                 "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=10" +
                 "&prop=imageinfo&iiprop=url&iiurlwidth=160"
-        val root = JSONObject(httpGet(url) ?: return emptyList())
-        val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
-        val sorted =
-            (0 until pages.length())
-                .mapNotNull { pages.optJSONObject(it) }
-                .sortedBy { it.optInt("index", Int.MAX_VALUE) }
-        return sorted.mapNotNull { page ->
-            val title = page.optString("title").trim()
-            if (title.isEmpty()) return@mapNotNull null
-            val thumb =
-                page
-                    .optJSONArray("imageinfo")
-                    ?.optJSONObject(0)
-                    ?.optString("thumburl")
-                    ?.let { if (it.startsWith("//")) "https:$it" else it }
-                    ?.takeIf { it.isNotBlank() }
-            Result(Service.COMMONS, null, title, "", thumb)
+        // Commons search occasionally answers "too busy"; one quiet retry covers it.
+        repeat(2) { attempt ->
+            val json = httpGet(url) ?: return emptyList()
+            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+            if (root.has("error")) {
+                if (attempt == 0) {
+                    delay(350)
+                    return@repeat
+                }
+                return emptyList()
+            }
+            val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+            val sorted =
+                (0 until pages.length())
+                    .mapNotNull { pages.optJSONObject(it) }
+                    .sortedBy { it.optInt("index", Int.MAX_VALUE) }
+            return sorted.mapNotNull { page ->
+                val title = page.optString("title").trim()
+                if (title.isEmpty()) return@mapNotNull null
+                val thumb =
+                    page
+                        .optJSONArray("imageinfo")
+                        ?.optJSONObject(0)
+                        ?.optString("thumburl")
+                        ?.let { if (it.startsWith("//")) "https:$it" else it }
+                        ?.takeIf { it.isNotBlank() }
+                Result(Service.COMMONS, null, title, "", thumb)
+            }
         }
+        return emptyList()
     }
 
     fun page(service: Service, language: String?, title: String): Page? {
