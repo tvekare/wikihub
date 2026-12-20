@@ -1,0 +1,155 @@
+package dev.wikihub
+
+import android.text.Html
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+object Wiki {
+    private const val UA = "WikiHub/0.1 (https://github.com/tvekare/wikihub)"
+
+    data class Page(val title: String, val html: String)
+
+    data class Result(
+        val service: Service,
+        val language: String?,
+        val title: String,
+        val snippet: String,
+        val thumbnail: String?,
+    ) {
+        val label: String
+            get() = title.removePrefix("File:")
+    }
+
+    private val whitespace = Regex("\\s+")
+
+    suspend fun searchAll(query: String, language: String): List<Result> =
+        coroutineScope {
+            val perService =
+                Service.entries
+                    .map { service ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                search(service, if (service.hasLanguages) language else null, query)
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+            // Interleave so one project never owns the whole top of the list.
+            val out = ArrayList<Result>()
+            val max = perService.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until max) {
+                for (list in perService) {
+                    list.getOrNull(i)?.let(out::add)
+                }
+            }
+            out
+        }
+
+    private fun search(service: Service, language: String?, query: String): List<Result> =
+        if (service == Service.COMMONS) searchCommons(query) else searchText(service, language, query)
+
+    private fun searchText(service: Service, language: String?, query: String): List<Result> {
+        val url =
+            "https://${service.host(language)}/w/rest.php/v1/search/page" +
+                "?q=${encode(query)}&limit=10"
+        val pages = JSONObject(httpGet(url) ?: return emptyList()).optJSONArray("pages") ?: return emptyList()
+        val out = ArrayList<Result>()
+        for (i in 0 until pages.length()) {
+            val page = pages.optJSONObject(i) ?: continue
+            val title = page.optString("title").trim()
+            if (title.isEmpty()) continue
+            val excerpt =
+                runCatching {
+                    Html.fromHtml(page.optString("excerpt"), Html.FROM_HTML_MODE_LEGACY).toString()
+                }.getOrDefault("")
+            val description = page.optString("description").takeIf { it.isNotBlank() && it != "null" }
+            val snippet = (description ?: excerpt).replace(whitespace, " ").trim()
+            val thumbnail =
+                page
+                    .optJSONObject("thumbnail")
+                    ?.optString("url")
+                    ?.let { if (it.startsWith("//")) "https:$it" else it }
+                    ?.takeIf { it.isNotBlank() }
+            out += Result(service, language, title, snippet, thumbnail)
+        }
+        return out
+    }
+
+    private fun searchCommons(query: String): List<Result> {
+        val url =
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
+                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=10" +
+                "&prop=imageinfo&iiprop=url&iiurlwidth=160"
+        val root = JSONObject(httpGet(url) ?: return emptyList())
+        val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+        val sorted =
+            (0 until pages.length())
+                .mapNotNull { pages.optJSONObject(it) }
+                .sortedBy { it.optInt("index", Int.MAX_VALUE) }
+        return sorted.mapNotNull { page ->
+            val title = page.optString("title").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            val thumb =
+                page
+                    .optJSONArray("imageinfo")
+                    ?.optJSONObject(0)
+                    ?.optString("thumburl")
+                    ?.let { if (it.startsWith("//")) "https:$it" else it }
+                    ?.takeIf { it.isNotBlank() }
+            Result(Service.COMMONS, null, title, "", thumb)
+        }
+    }
+
+    fun page(service: Service, language: String?, title: String): Page? {
+        val url =
+            "https://${service.host(language)}/w/api.php?action=parse&page=${encode(title)}" +
+                "&prop=text&format=json&formatversion=2&redirects=1&disableeditsection=1&disabletoc=1"
+        val json = httpGet(url) ?: return null
+        return runCatching {
+            val root = JSONObject(json)
+            if (root.has("error")) return@runCatching null
+            val parse = root.optJSONObject("parse") ?: return@runCatching null
+            Page(parse.optString("title", title), parse.optString("text"))
+        }.getOrNull()
+    }
+
+    fun resolve(service: Service, language: String?, text: String): String? {
+        val url =
+            "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
+                "&redirects=1&titles=${encode(text)}"
+        val json = httpGet(url) ?: return null
+        return runCatching {
+            val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages") ?: return@runCatching null
+            val page = pages.optJSONObject(0) ?: return@runCatching null
+            if (page.optBoolean("missing", false) || page.optInt("ns", 0) < 0) return@runCatching null
+            page.optString("title").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun httpGet(url: String): String? =
+        runCatching {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", UA)
+            connection.setRequestProperty("Accept", "application/json")
+            try {
+                if (connection.responseCode !in 200..299) return@runCatching null
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+
+    suspend fun searchAsync(query: String, language: String): List<Result> =
+        withContext(Dispatchers.IO) { searchAll(query, language) }
+}

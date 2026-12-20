@@ -1,0 +1,244 @@
+package dev.wikihub
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.roundToInt
+
+object Thumbs {
+    private val cache =
+        object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        }
+
+    fun cached(url: String): Bitmap? = cache.get(url)
+
+    suspend fun load(url: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            cache.get(url)?.let { return@withContext it }
+            runCatching {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 12_000
+                connection.setRequestProperty("User-Agent", "WikiHub/0.1 (https://github.com/tvekare/wikihub)")
+                try {
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()?.also { cache.put(url, it) }
+        }
+}
+
+@Composable
+fun Thumb(
+    url: String?,
+    size: Dp,
+) {
+    if (url.isNullOrBlank()) return
+    var bitmap by remember(url) { mutableStateOf(Thumbs.cached(url)) }
+    LaunchedEffect(url) {
+        if (bitmap == null) bitmap = Thumbs.load(url)
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(size),
+            )
+        }
+    }
+}
+
+@Composable
+fun MenuButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(Icons.Default.Menu, contentDescription = "Menu")
+    }
+}
+
+@Composable
+fun LanguageButton(
+    code: String,
+    onPick: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { open = true },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier.height(40.dp),
+        ) {
+            Text(code.uppercase(), style = MaterialTheme.typography.labelLarge)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.heightIn(max = 360.dp),
+        ) {
+            for (lang in Languages) {
+                DropdownMenuItem(
+                    text = { Text(lang.name) },
+                    onClick = {
+                        open = false
+                        onPick(lang.code)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsDialog(
+    store: Store,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Settings", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(16.dp))
+                Text("Text size", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = store.fontSize.toFloat(),
+                    onValueChange = { store.updateFontSize(it.roundToInt()) },
+                    valueRange = 13f..26f,
+                    steps = 12,
+                )
+                for (service in listOf(Service.WIKIPEDIA, Service.WIKTIONARY, Service.WIKISOURCE)) {
+                    DefaultLanguageRow(
+                        label = service.label,
+                        code = store.defaultLang(service),
+                        onPick = { store.setDefaultLang(service, it) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Done") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultLanguageRow(
+    label: String,
+    code: String,
+    onPick: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        LanguageButton(code = code, onPick = onPick)
+    }
+}
+
+@Composable
+fun LinkDialog(
+    target: Target?,
+    external: String?,
+    onNewTab: (Target) -> Unit,
+    onOpenExternal: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                target?.title?.removePrefix("File:") ?: external.orEmpty(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        confirmButton = {
+            if (target != null) {
+                TextButton(
+                    onClick = {
+                        onNewTab(target)
+                        onDismiss()
+                    },
+                ) { Text("New tab") }
+            } else if (external != null) {
+                TextButton(
+                    onClick = {
+                        onOpenExternal(external)
+                        onDismiss()
+                    },
+                ) { Text("Open") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}

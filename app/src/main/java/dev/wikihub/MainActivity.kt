@@ -1,0 +1,469 @@
+package dev.wikihub
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class Incoming(val service: Service, val text: String, val token: Long = System.nanoTime())
+
+class MainActivity : ComponentActivity() {
+    private lateinit var store: Store
+    private var incoming by mutableStateOf<Incoming?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        store = Store(this)
+        handleIntent(intent)
+        setContent {
+            val dark = isSystemInDarkTheme()
+            MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
+                App(
+                    store = store,
+                    dark = dark,
+                    incoming = incoming,
+                    onIncomingDone = { incoming = null },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val service =
+            intent?.getStringExtra(EXTRA_SERVICE)?.let {
+                runCatching { Service.valueOf(it) }.getOrNull()
+            } ?: return
+        val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isNotEmpty()) incoming = Incoming(service, text)
+    }
+
+    companion object {
+        const val EXTRA_SERVICE = "service"
+        const val EXTRA_TEXT = "text"
+    }
+}
+
+private val LightColors =
+    lightColorScheme(
+        primary = Color(0xFF3366CC),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFDCE6FA),
+        onPrimaryContainer = Color(0xFF0B2A55),
+        secondary = Color(0xFF5C6B7F),
+        onSecondary = Color.White,
+        background = Color.White,
+        onBackground = Color(0xFF202122),
+        surface = Color.White,
+        onSurface = Color(0xFF202122),
+        surfaceVariant = Color(0xFFF1F3F6),
+        onSurfaceVariant = Color(0xFF54595D),
+        outlineVariant = Color(0xFFDDE1E6),
+    )
+
+private val DarkColors =
+    darkColorScheme(
+        primary = Color(0xFF8AB4F8),
+        onPrimary = Color(0xFF0B2545),
+        primaryContainer = Color(0xFF1E3A5F),
+        onPrimaryContainer = Color(0xFFD6E4FF),
+        secondary = Color(0xFF9EAFC4),
+        onSecondary = Color(0xFF10202F),
+        background = Color(0xFF101418),
+        onBackground = Color(0xFFE6E8EB),
+        surface = Color(0xFF101418),
+        onSurface = Color(0xFFE6E8EB),
+        surfaceVariant = Color(0xFF1A1F26),
+        onSurfaceVariant = Color(0xFFB6BCC4),
+        outlineVariant = Color(0xFF2A2F36),
+    )
+
+@Composable
+private fun App(
+    store: Store,
+    dark: Boolean,
+    incoming: Incoming?,
+    onIncomingDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(incoming) {
+        val inc = incoming ?: return@LaunchedEffect
+        val language = if (inc.service.hasLanguages) store.defaultLang(inc.service) else null
+        val resolved = withContext(Dispatchers.IO) { Wiki.resolve(inc.service, language, inc.text) }
+        if (resolved != null) {
+            store.add(store.freshTab(TabKind.PAGE, inc.service, language, resolved))
+        } else {
+            store.add(
+                store.freshTab(
+                    kind = TabKind.SEARCH,
+                    language = language ?: store.effectiveSearchLang(),
+                    query = inc.text,
+                    filter = inc.service,
+                ),
+            )
+        }
+        onIncomingDone()
+    }
+
+    val active = store.tabs.firstOrNull { it.id == store.activeId } ?: store.tabs.first()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var settingsOpen by remember { mutableStateOf(false) }
+    val openDrawer = { scope.launch { drawerState.open() }; Unit }
+    val closeDrawer = { scope.launch { drawerState.close() }; Unit }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.width(304.dp),
+                windowInsets = WindowInsets(0),
+            ) {
+                DrawerContent(
+                    store = store,
+                    activeId = store.activeId,
+                    onSelect = { id ->
+                        store.activate(id)
+                        closeDrawer()
+                    },
+                    onClose = { id -> store.close(id) },
+                    onNew = {
+                        store.add(store.newSearchTab())
+                        closeDrawer()
+                    },
+                    onSettings = {
+                        settingsOpen = true
+                        closeDrawer()
+                    },
+                )
+            }
+        },
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            when (active.kind) {
+                TabKind.SEARCH ->
+                    SearchTab(
+                        store = store,
+                        tab = active,
+                        onMenu = openDrawer,
+                    )
+                TabKind.PAGE ->
+                    ReaderTab(
+                        store = store,
+                        tab = active,
+                        dark = dark,
+                        onMenu = openDrawer,
+                    )
+            }
+        }
+    }
+
+    if (settingsOpen) {
+        SettingsDialog(store = store, onDismiss = { settingsOpen = false })
+    }
+}
+
+@Composable
+private fun SearchTab(
+    store: Store,
+    tab: Tab,
+    onMenu: () -> Unit,
+) {
+    SearchScreen(
+        tab = tab,
+        fontScale = store.fontSize / 17f,
+        onMenu = onMenu,
+        onQueryChange = { store.update(tab.copy(query = it)) },
+        onFilterChange = { store.update(tab.copy(filter = it)) },
+        onLanguageChange = { lang ->
+            store.updateSearchLang(lang)
+            store.update(tab.copy(language = lang))
+        },
+        onOpen = { result ->
+            store.add(
+                store.freshTab(
+                    kind = TabKind.PAGE,
+                    service = result.service,
+                    language = result.language,
+                    title = result.title,
+                ),
+            )
+        },
+    )
+}
+
+@Composable
+private fun ReaderTab(
+    store: Store,
+    tab: Tab,
+    dark: Boolean,
+    onMenu: () -> Unit,
+) {
+    val context = LocalContext.current
+    var linkTarget by remember(tab.id) { mutableStateOf<Target?>(null) }
+    var externalLink by remember(tab.id) { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(56.dp)
+                    .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MenuButton(onMenu)
+            Text(
+                tab.title.orEmpty().removePrefix("File:"),
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            if (tab.service.hasLanguages) {
+                LanguageButton(
+                    code = tab.language ?: "en",
+                    onPick = { store.update(tab.copy(language = it)) },
+                )
+            }
+        }
+        ReaderScreen(
+            tab = tab,
+            dark = dark,
+            fontSize = store.fontSize,
+            onNavigate = { target ->
+                store.update(
+                    tab.copy(
+                        service = target.service,
+                        language = target.language,
+                        title = target.title,
+                    ),
+                )
+            },
+            onOpenExternal = { url -> openExternal(context, url) },
+            onLongPressLink = { url ->
+                val target = WikiUrls.parse(url, tab.service, tab.language)
+                if (target != null) {
+                    linkTarget = target
+                    externalLink = null
+                } else {
+                    val scheme = Uri.parse(url).scheme
+                    if (scheme == "http" || scheme == "https") {
+                        externalLink = url
+                        linkTarget = null
+                    }
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+        )
+    }
+
+    if (linkTarget != null || externalLink != null) {
+        LinkDialog(
+            target = linkTarget,
+            external = externalLink,
+            onNewTab = { target ->
+                store.add(
+                    store.freshTab(
+                        kind = TabKind.PAGE,
+                        service = target.service,
+                        language = target.language,
+                        title = target.title,
+                    ),
+                )
+            },
+            onOpenExternal = { url -> openExternal(context, url) },
+            onDismiss = {
+                linkTarget = null
+                externalLink = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun DrawerContent(
+    store: Store,
+    activeId: String,
+    onSelect: (String) -> Unit,
+    onClose: (String) -> Unit,
+    onNew: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Text(
+            "WikiHub",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp),
+        )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onNew)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("New tab", style = MaterialTheme.typography.bodyLarge)
+        }
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp),
+        ) {
+            for (tab in store.tabs) {
+                val active = tab.id == activeId
+                Surface(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 1.dp)
+                            .clickable { onSelect(tab.id) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    contentColor =
+                        if (active) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                tab.displayTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                tabSubtitle(tab),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onClose(tab.id) },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close tab",
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .clickable(onClick = onSettings)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Settings", style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+private fun tabSubtitle(tab: Tab): String =
+    when (tab.kind) {
+        TabKind.SEARCH ->
+            listOfNotNull("Search", tab.language?.uppercase()).joinToString(" · ")
+        TabKind.PAGE ->
+            listOfNotNull(tab.service.label, tab.language?.uppercase()).joinToString(" · ")
+    }
+
+private fun openExternal(
+    context: Context,
+    url: String,
+) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: Exception) {
+    }
+}
