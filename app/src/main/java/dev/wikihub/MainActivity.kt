@@ -3,6 +3,7 @@ package dev.wikihub
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,15 +30,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -60,6 +65,7 @@ import kotlinx.coroutines.withContext
 
 private data class Incoming(val service: Service, val text: String, val token: Long = System.nanoTime())
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private var incoming by mutableStateOf<Incoming?>(null)
@@ -71,7 +77,14 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
+            val colors =
+                when {
+                    Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(this)
+                    Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(this)
+                    dark -> DarkColors
+                    else -> LightColors
+                }
+            MaterialExpressiveTheme(colorScheme = colors) {
                 App(
                     store = store,
                     dark = dark,

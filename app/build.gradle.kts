@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "dev.wikihub"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "dev.wikihub"
@@ -35,7 +36,7 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.06.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.ui:ui")

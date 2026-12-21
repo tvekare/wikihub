@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -165,11 +166,10 @@ fun SettingsDialog(
                 Text("Settings", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(16.dp))
                 Text("Text size", style = MaterialTheme.typography.labelLarge)
+                val sliderState = rememberSliderState(store.fontSize.toFloat(), 12, 13f..26f)
                 Slider(
-                    value = store.fontSize.toFloat(),
+                    state = sliderState,
                     onValueChange = { store.updateFontSize(it.roundToInt()) },
-                    valueRange = 13f..26f,
-                    steps = 12,
                 )
                 for (service in listOf(Service.WIKIPEDIA, Service.WIKTIONARY, Service.WIKISOURCE)) {
                     DefaultLanguageRow(
