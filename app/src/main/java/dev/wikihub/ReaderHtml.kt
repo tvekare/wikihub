@@ -1,11 +1,28 @@
 package dev.wikihub
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+
+data class ReaderColors(
+    val background: Color,
+    val foreground: Color,
+    val muted: Color,
+    val link: Color,
+    val border: Color,
+    val surface: Color,
+    val surfaceHigh: Color,
+    val surfaceLowest: Color,
+)
+
+private fun Color.css(): String = String.format("#%06X", 0xFFFFFF and toArgb())
+
 object ReaderHtml {
     private val scriptTag = Regex("""(?is)<script[^>]*>.*?</script>""")
     private val onAttrDouble = Regex("""(?i)\son[a-z]+\s*=\s*"[^"]*"""")
     private val onAttrSingle = Regex("""(?i)\son[a-z]+\s*=\s*'[^']*'""")
 
-    fun build(raw: String, dark: Boolean): String {
+    fun build(raw: String, colors: ReaderColors): String {
         val body =
             raw
                 .replace("src=\"//", "src=\"https://")
@@ -14,13 +31,7 @@ object ReaderHtml {
                 .replace(scriptTag, "")
                 .replace(onAttrDouble, "")
                 .replace(onAttrSingle, "")
-        val bg = if (dark) "#101418" else "#ffffff"
-        val fg = if (dark) "#e6e8eb" else "#202122"
-        val muted = if (dark) "#9aa0a6" else "#54595d"
-        val link = if (dark) "#8ab4f8" else "#3366cc"
-        val border = if (dark) "#2a2f36" else "#eaecf0"
-        val surface = if (dark) "#181c22" else "#f8f9fa"
-        val scheme = if (dark) "dark" else "light"
+        val scheme = if (colors.background.luminance() < 0.5f) "dark" else "light"
         return """
 <!DOCTYPE html>
 <html><head>
@@ -29,7 +40,14 @@ object ReaderHtml {
 <style>
 :root {
   color-scheme: $scheme;
-  --bg: $bg; --fg: $fg; --muted: $muted; --link: $link; --border: $border; --surface: $surface;
+  --bg: ${colors.background.css()};
+  --fg: ${colors.foreground.css()};
+  --muted: ${colors.muted.css()};
+  --link: ${colors.link.css()};
+  --border: ${colors.border.css()};
+  --surface: ${colors.surface.css()};
+  --surface-high: ${colors.surfaceHigh.css()};
+  --surface-lowest: ${colors.surfaceLowest.css()};
 }
 * { box-sizing: border-box; }
 html, body {
@@ -47,6 +65,7 @@ p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
 figure, .thumb, .gallerybox { max-width: 100%; }
 figure { margin: 1em 0; }
+figure img, .thumbimage { border-radius: 10px; }
 figcaption, .thumbcaption {
   font-size: 0.84em; line-height: 1.4; color: var(--muted); padding-top: 0.35em;
 }
@@ -54,42 +73,108 @@ figcaption, .thumbcaption {
 .mw-parser-output .thumb.tright, .mw-parser-output .thumb.tleft {
   float: none; margin: 1em 0; max-width: 100%;
 }
-.mw-parser-output .infobox, .mw-parser-output .infobox_v2,
-.mw-parser-output .infobox_v3, .mw-parser-output .portable-infobox {
-  float: none !important; width: auto !important; max-width: 100% !important;
-  margin: 1em 0; font-size: 0.88em; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 8px; padding: 8px;
-}
-.mw-parser-output .infobox td, .mw-parser-output .infobox th { padding: 4px 6px; }
-.mw-parser-output table { border-collapse: collapse; }
-.mw-parser-output table.wikitable { font-size: 0.9em; }
-.mw-parser-output table.wikitable th, .mw-parser-output table.wikitable td {
-  border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top;
-}
-.mw-parser-output .table-wrap {
-  overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin: 1em 0;
-}
-.mw-parser-output .table-wrap table { margin: 0; }
+
+/* Headings */
 .mw-parser-output .wh-heading {
-  display: flex; align-items: center; cursor: pointer; user-select: none;
-  margin: 1.5em 0 0.55em; padding-top: 0.55em; border-top: 1px solid var(--border);
-  -webkit-tap-highlight-color: transparent;
+  display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none;
+  margin: 0; padding: 0; -webkit-tap-highlight-color: transparent;
 }
-.mw-parser-output .wh-heading h1, .mw-parser-output .wh-heading h2,
-.mw-parser-output .wh-heading h3, .mw-parser-output .wh-heading h4,
-.mw-parser-output .wh-heading h5, .mw-parser-output .wh-heading h6 {
-  margin: 0; flex: 1; line-height: 1.3; font-weight: 600;
+.mw-parser-output .wh-heading.wh-h2 {
+  margin: 1.8em 0 0.6em; padding-top: 0.65em; border-top: 1px solid var(--border);
 }
-.mw-parser-output .wh-heading.wh-h2 h2, .mw-parser-output h2.wh-heading { font-size: 1.45em; }
-.mw-parser-output .wh-heading.wh-h3 h3, .mw-parser-output h3.wh-heading { font-size: 1.22em; }
-.mw-parser-output .wh-heading.wh-h4 h4, .mw-parser-output h4.wh-heading { font-size: 1.08em; }
+.mw-parser-output .wh-heading.wh-h3 { margin: 1.35em 0 0.4em; }
+.mw-parser-output .wh-heading.wh-h4,
+.mw-parser-output .wh-heading.wh-h5,
+.mw-parser-output .wh-heading.wh-h6 { margin: 1.05em 0 0.3em; }
+.mw-parser-output .wh-heading h1,
+.mw-parser-output .wh-heading h2,
+.mw-parser-output .wh-heading h3,
+.mw-parser-output .wh-heading h4,
+.mw-parser-output .wh-heading h5,
+.mw-parser-output .wh-heading h6 {
+  margin: 0; flex: 1 1 auto; min-width: 0; line-height: 1.3;
+  font-weight: 600; color: var(--fg); letter-spacing: -0.01em;
+}
+.mw-parser-output .wh-heading.wh-h2 h2,
+.mw-parser-output h2.wh-heading { font-size: 1.5em !important; font-weight: 700 !important; }
+.mw-parser-output .wh-heading.wh-h3 h3,
+.mw-parser-output h3.wh-heading { font-size: 1.2em !important; font-weight: 600 !important; }
+.mw-parser-output .wh-heading.wh-h4 h4,
+.mw-parser-output h4.wh-heading { font-size: 1.06em !important; font-weight: 600 !important; }
+.mw-parser-output .wh-heading.wh-h5 h5,
+.mw-parser-output h5.wh-heading,
+.mw-parser-output .wh-heading.wh-h6 h6,
+.mw-parser-output h6.wh-heading { font-size: 1em !important; font-weight: 600 !important; }
 .mw-parser-output .wh-heading::after {
   content: ""; display: block; flex: 0 0 auto; width: 8px; height: 8px;
-  margin-left: 12px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
-  transform: rotate(-45deg); transition: transform 0.15s ease;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
 }
 .mw-parser-output .wh-heading.open::after { transform: rotate(45deg); }
 .mw-parser-output .section-body { padding-bottom: 0.2em; }
+
+/* Tables, styled as native cards */
+.mw-parser-output .table-wrap {
+  margin: 1.2em 0; border-radius: 14px; border: 1px solid var(--border);
+  background: var(--surface); overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.mw-parser-output .table-wrap table {
+  margin: 0; width: 100%; border-collapse: collapse; border-spacing: 0;
+  background: transparent !important; font-size: 0.9em;
+}
+.mw-parser-output .table-wrap caption {
+  caption-side: top; text-align: left; padding: 11px 14px 9px;
+  color: var(--fg) !important; font-weight: 600 !important; font-size: 0.95em;
+  background: var(--surface-high) !important; border-bottom: 1px solid var(--border);
+}
+.mw-parser-output .table-wrap tr::before {
+  background: var(--surface-high) !important; color: var(--muted) !important;
+  border: none !important; border-bottom: 1px solid var(--border) !important;
+  padding: 11px 10px !important;
+}
+.mw-parser-output .table-wrap tbody tr:nth-child(even)::before {
+  background: var(--surface-lowest) !important;
+}
+.mw-parser-output .table-wrap tr:last-child::before { border-bottom: none !important; }
+.mw-parser-output .table-wrap th,
+.mw-parser-output .table-wrap td {
+  border: none !important; border-bottom: 1px solid var(--border) !important;
+  padding: 11px 14px !important; text-align: left; vertical-align: top;
+  background: transparent !important; color: var(--fg);
+}
+.mw-parser-output .table-wrap th {
+  background: var(--surface-high) !important; font-weight: 600; white-space: nowrap;
+}
+.mw-parser-output .table-wrap tbody tr:nth-child(even) td {
+  background: var(--surface-lowest) !important;
+}
+.mw-parser-output .table-wrap tr:last-child td,
+.mw-parser-output .table-wrap tr:last-child th { border-bottom: none !important; }
+
+/* Infoboxes, styled as native cards */
+.mw-parser-output .infobox, .mw-parser-output .infobox_v2,
+.mw-parser-output .infobox_v3, .mw-parser-output .portable-infobox {
+  float: none !important; width: auto !important; max-width: 100% !important;
+  margin: 1.3em 0; font-size: 0.9em; background: var(--surface) !important;
+  border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+  overflow: hidden; color: var(--fg);
+}
+.mw-parser-output .infobox table, .mw-parser-output .infobox_v2 table,
+.mw-parser-output .infobox_v3 table, .mw-parser-output .portable-infobox table {
+  width: 100%; border-collapse: collapse; background: transparent !important;
+}
+.mw-parser-output .infobox td, .mw-parser-output .infobox th,
+.mw-parser-output .portable-infobox td, .mw-parser-output .portable-infobox th {
+  border: none !important; border-bottom: 1px solid var(--border) !important;
+  padding: 7px 8px !important; background: transparent !important;
+  vertical-align: top; text-align: left;
+}
+.mw-parser-output .infobox tr:last-child td, .mw-parser-output .infobox tr:last-child th,
+.mw-parser-output .portable-infobox tr:last-child td,
+.mw-parser-output .portable-infobox tr:last-child th { border-bottom: none !important; }
+.mw-parser-output .infobox img, .mw-parser-output .portable-infobox img { border-radius: 8px; }
+
 .mw-parser-output .mw-editsection, #toc, .toc, .navbox, .vertical-navbox,
 .mw-parser-output .sistersitebox, .mw-parser-output .side-box, .mw-parser-output .portalbox {
   display: none !important;
@@ -100,15 +185,21 @@ figcaption, .thumbcaption {
 .mw-parser-output .gallery { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 1em 0; }
 .mw-parser-output .gallerybox { width: auto !important; }
 .mw-parser-output .gallerybox .thumb { margin: 0; }
-.mw-parser-output .hatnote, .mw-parser-output .dablink { font-style: italic; color: var(--muted); font-size: 0.9em; }
+.mw-parser-output .hatnote, .mw-parser-output .dablink {
+  font-style: italic; color: var(--muted); font-size: 0.9em;
+}
 .mw-parser-output .mw-empty-elt { display: none; }
 .mw-parser-output .thumbinner { width: auto !important; max-width: 100%; background: transparent !important; }
 .mw-parser-output .thumbimage { max-width: 100%; height: auto; }
 .mw-parser-output dl, .mw-parser-output dd { margin-left: 0; }
 .mw-parser-output ul, .mw-parser-output ol { padding-left: 1.4em; }
 .mw-parser-output .plainlist ul, .mw-parser-output .hlist ul { padding-left: 0; list-style: none; }
-.mw-parser-output code, .mw-parser-output pre { font-family: monospace; font-size: 0.9em; }
-.mw-parser-output pre { white-space: pre-wrap; overflow-x: auto; background: var(--surface); padding: 8px; border-radius: 6px; }
+.mw-parser-output code, .mw-parser-output pre {
+  font-family: monospace; font-size: 0.9em; background: var(--surface);
+  border-radius: 6px;
+}
+.mw-parser-output code { padding: 1px 4px; }
+.mw-parser-output pre { white-space: pre-wrap; overflow-x: auto; padding: 10px 12px; }
 </style>
 </head>
 <body>
@@ -142,7 +233,12 @@ $body
       var block = (node.classList && node.classList.contains('mw-heading')) ? node : h;
       var body = document.createElement('div');
       body.className = 'section-body';
-      body.style.display = 'none';
+      // Only top-level sections start collapsed. Subsections are open once their parent is opened.
+      if (level <= 2) {
+        body.style.display = 'none';
+      } else {
+        block.classList.add('open');
+      }
       var parent = open.length ? open[open.length - 1].body : root;
       parent.appendChild(block);
       parent.appendChild(body);
@@ -163,6 +259,7 @@ $body
 
   document.querySelectorAll('.mw-parser-output table').forEach(function (table) {
     if (table.closest('.infobox, .infobox_v2, .infobox_v3, .portable-infobox')) return;
+    if (table.parentElement && table.parentElement.closest('table')) return;
     if (table.parentElement && table.parentElement.classList.contains('table-wrap')) return;
     var wrap = document.createElement('div');
     wrap.className = 'table-wrap';

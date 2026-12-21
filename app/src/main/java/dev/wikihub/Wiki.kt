@@ -17,6 +17,11 @@ object Wiki {
 
     data class Page(val title: String, val html: String)
 
+    private val pageCache =
+        object : LinkedHashMap<String, Page>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?): Boolean = size > 32
+        }
+
     data class Result(
         val service: Service,
         val language: String?,
@@ -120,16 +125,21 @@ object Wiki {
     }
 
     fun page(service: Service, language: String?, title: String): Page? {
+        val key = "${service.name}|${language ?: ""}|$title"
+        synchronized(pageCache) { pageCache[key] }?.let { return it }
         val url =
             "https://${service.host(language)}/w/api.php?action=parse&page=${encode(title)}" +
                 "&prop=text&format=json&formatversion=2&redirects=1&disableeditsection=1&disabletoc=1"
         val json = httpGet(url) ?: return null
-        return runCatching {
-            val root = JSONObject(json)
-            if (root.has("error")) return@runCatching null
-            val parse = root.optJSONObject("parse") ?: return@runCatching null
-            Page(parse.optString("title", title), parse.optString("text"))
-        }.getOrNull()
+        val page =
+            runCatching {
+                val root = JSONObject(json)
+                if (root.has("error")) return@runCatching null
+                val parse = root.optJSONObject("parse") ?: return@runCatching null
+                Page(parse.optString("title", title), parse.optString("text"))
+            }.getOrNull() ?: return null
+        synchronized(pageCache) { pageCache[key] = page }
+        return page
     }
 
     fun resolve(service: Service, language: String?, text: String): String? {

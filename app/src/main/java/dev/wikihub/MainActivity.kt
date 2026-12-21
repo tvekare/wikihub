@@ -87,7 +87,6 @@ class MainActivity : ComponentActivity() {
             MaterialExpressiveTheme(colorScheme = colors) {
                 App(
                     store = store,
-                    dark = dark,
                     incoming = incoming,
                     onIncomingDone = { incoming = null },
                 )
@@ -171,7 +170,6 @@ private val DarkColors =
 @Composable
 private fun App(
     store: Store,
-    dark: Boolean,
     incoming: Incoming?,
     onIncomingDone: () -> Unit,
 ) {
@@ -204,6 +202,7 @@ private fun App(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = false,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(304.dp),
@@ -244,7 +243,6 @@ private fun App(
                     ReaderTab(
                         store = store,
                         tab = active,
-                        dark = dark,
                         onMenu = openDrawer,
                     )
             }
@@ -289,7 +287,6 @@ private fun SearchTab(
 private fun ReaderTab(
     store: Store,
     tab: Tab,
-    dark: Boolean,
     onMenu: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -324,7 +321,6 @@ private fun ReaderTab(
         }
         ReaderScreen(
             tab = tab,
-            dark = dark,
             fontSize = store.fontSize,
             onNavigate = { target ->
                 store.update(

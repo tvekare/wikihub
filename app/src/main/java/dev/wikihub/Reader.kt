@@ -21,7 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,7 +74,6 @@ private sealed interface PageState {
 @Composable
 fun ReaderScreen(
     tab: Tab,
-    dark: Boolean,
     fontSize: Int,
     onNavigate: (Target) -> Unit,
     onOpenExternal: (String) -> Unit,
@@ -84,6 +83,18 @@ fun ReaderScreen(
     val title = tab.title.orEmpty()
     val service = tab.service
     val language = tab.language
+    val scheme = MaterialTheme.colorScheme
+    val colors =
+        ReaderColors(
+            background = scheme.background,
+            foreground = scheme.onBackground,
+            muted = scheme.onSurfaceVariant,
+            link = scheme.primary,
+            border = scheme.outlineVariant,
+            surface = scheme.surfaceContainerLow,
+            surfaceHigh = scheme.surfaceContainerHigh,
+            surfaceLowest = scheme.surfaceContainerLowest,
+        )
     var state by remember(tab.id, service, language, title) { mutableStateOf<PageState>(PageState.Loading) }
 
     LaunchedEffect(tab.id, service, language, title) {
@@ -102,13 +113,13 @@ fun ReaderScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
             is PageState.Ready -> {
-                val html = remember(current.page.html, dark) { ReaderHtml.build(current.page.html, dark) }
+                val html = remember(current.page.html, colors) { ReaderHtml.build(current.page.html, colors) }
                 val baseUrl = "https://${service.host(language)}/wiki/"
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
                         WikiWebView(context).apply {
-                            setBackgroundColor(if (dark) 0xFF101418.toInt() else 0xFFFFFFFF.toInt())
+                            setBackgroundColor(colors.background.toArgb())
                             overScrollMode = View.OVER_SCROLL_NEVER
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = false
@@ -135,7 +146,7 @@ fun ReaderScreen(
                         }
                     },
                     update = { webView ->
-                        webView.setBackgroundColor(if (dark) 0xFF101418.toInt() else 0xFFFFFFFF.toInt())
+                        webView.setBackgroundColor(colors.background.toArgb())
                         webView.settings.textZoom = (fontSize * 100f / 16f).roundToInt()
                         webView.onLinkLongPress = onLongPressLink
                         webView.onNavigate = { url ->
