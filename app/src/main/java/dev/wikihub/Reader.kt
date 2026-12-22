@@ -8,9 +8,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +40,7 @@ import kotlin.math.roundToInt
 class WikiWebView(context: Context) : WebView(context) {
     var onNavigate: ((String) -> Boolean)? = null
     var onLinkLongPress: ((String) -> Unit)? = null
+    var onRendered: (() -> Unit)? = null
     var loadedKey: String? = null
 
     private fun linkAtPress(): String? {
@@ -70,6 +81,7 @@ private sealed interface PageState {
     data class Ready(val page: Wiki.Page) : PageState
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ReaderScreen(
@@ -96,6 +108,7 @@ fun ReaderScreen(
             surfaceLowest = scheme.surfaceContainerLowest,
         )
     var state by remember(tab.id, service, language, title) { mutableStateOf<PageState>(PageState.Loading) }
+    var rendered by remember(tab.id, service, language, title) { mutableStateOf(false) }
 
     LaunchedEffect(tab.id, service, language, title) {
         state = PageState.Loading
@@ -103,80 +116,118 @@ fun ReaderScreen(
         state = if (page != null) PageState.Ready(page) else PageState.Missing
     }
 
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        when (val current = state) {
-            PageState.Loading -> Unit
-            PageState.Missing ->
+    val page = (state as? PageState.Ready)?.page
+    val showSpinner = state is PageState.Loading || (page != null && !rendered)
+    val spinnerAlpha by animateFloatAsState(
+        targetValue = if (showSpinner) 1f else 0f,
+        animationSpec = tween(200),
+        label = "readerSpinner",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (page != null && rendered) 1f else 0f,
+        animationSpec = tween(260),
+        label = "readerContent",
+    )
+
+    Box(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (page != null) {
+            val html = remember(page.html, colors) { ReaderHtml.build(page.html, colors) }
+            val baseUrl = "https://${service.host(language)}/wiki/"
+            AndroidView(
+                modifier = Modifier.fillMaxSize().alpha(contentAlpha),
+                factory = { context ->
+                    WikiWebView(context).apply {
+                        setBackgroundColor(colors.background.toArgb())
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = false
+                        settings.setSupportZoom(false)
+                        settings.builtInZoomControls = false
+                        settings.displayZoomControls = false
+                        settings.loadsImagesAutomatically = true
+                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        attachLongPress()
+                        webViewClient =
+                            object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean {
+                                    val url = request.url.toString()
+                                    return (view as WikiWebView).onNavigate?.invoke(url) ?: false
+                                }
+
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    view.post { (view as WikiWebView).onRendered?.invoke() }
+                                }
+                            }
+                    }
+                },
+                update = { webView ->
+                    webView.setBackgroundColor(colors.background.toArgb())
+                    webView.settings.textZoom = (fontSize * 100f / 16f).roundToInt()
+                    webView.onLinkLongPress = onLongPressLink
+                    webView.onRendered = { rendered = true }
+                    webView.onNavigate = { url ->
+                        val target = WikiUrls.parse(url, service, language)
+                        if (target != null) {
+                            val fragmentOnly =
+                                url.contains("#") &&
+                                    target.service == service &&
+                                    target.language == language &&
+                                    target.title == title
+                            if (fragmentOnly) {
+                                false
+                            } else {
+                                onNavigate(target)
+                                true
+                            }
+                        } else {
+                            val scheme = Uri.parse(url).scheme
+                            if (scheme == "http" || scheme == "https") {
+                                onOpenExternal(url)
+                            }
+                            true
+                        }
+                    }
+                    val key = baseUrl + "\n" + html
+                    if (webView.loadedKey != key) {
+                        webView.loadedKey = key
+                        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
+                    }
+                },
+            )
+        }
+
+        if (spinnerAlpha > 0.001f) {
+            Box(
+                modifier = Modifier.fillMaxSize().alpha(spinnerAlpha),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingIndicator(
+                    modifier = Modifier.size(40.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = state is PageState.Missing,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "No page",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            is PageState.Ready -> {
-                val html = remember(current.page.html, colors) { ReaderHtml.build(current.page.html, colors) }
-                val baseUrl = "https://${service.host(language)}/wiki/"
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { context ->
-                        WikiWebView(context).apply {
-                            setBackgroundColor(colors.background.toArgb())
-                            overScrollMode = View.OVER_SCROLL_NEVER
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = false
-                            settings.setSupportZoom(false)
-                            settings.builtInZoomControls = false
-                            settings.displayZoomControls = false
-                            settings.loadsImagesAutomatically = true
-                            settings.mediaPlaybackRequiresUserGesture = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            attachLongPress()
-                            webViewClient =
-                                object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView,
-                                        request: WebResourceRequest,
-                                    ): Boolean {
-                                        val url = request.url.toString()
-                                        return (view as WikiWebView).onNavigate?.invoke(url) ?: false
-                                    }
-                                }
-                        }
-                    },
-                    update = { webView ->
-                        webView.setBackgroundColor(colors.background.toArgb())
-                        webView.settings.textZoom = (fontSize * 100f / 16f).roundToInt()
-                        webView.onLinkLongPress = onLongPressLink
-                        webView.onNavigate = { url ->
-                            val target = WikiUrls.parse(url, service, language)
-                            if (target != null) {
-                                val fragmentOnly =
-                                    url.contains("#") &&
-                                        target.service == service &&
-                                        target.language == language &&
-                                        target.title == title
-                                if (fragmentOnly) {
-                                    false
-                                } else {
-                                    onNavigate(target)
-                                    true
-                                }
-                            } else {
-                                val scheme = Uri.parse(url).scheme
-                                if (scheme == "http" || scheme == "https") {
-                                    onOpenExternal(url)
-                                }
-                                true
-                            }
-                        }
-                        val key = baseUrl + "\n" + html
-                        if (webView.loadedKey != key) {
-                            webView.loadedKey = key
-                            webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
-                        }
-                    },
                 )
             }
         }

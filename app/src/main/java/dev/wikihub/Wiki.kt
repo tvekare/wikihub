@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.GZIPInputStream
 
 object Wiki {
     private const val UA = "WikiHub/0.1 (https://github.com/tvekare/wikihub)"
@@ -165,9 +166,14 @@ object Wiki {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", UA)
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Accept-Encoding", "gzip")
+            connection.useCaches = true
             try {
                 if (connection.responseCode !in 200..299) return@runCatching null
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val raw = connection.inputStream
+                val gzip = connection.contentEncoding?.contains("gzip", ignoreCase = true) == true
+                val stream = if (gzip) GZIPInputStream(raw) else raw
+                stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             } finally {
                 connection.disconnect()
             }

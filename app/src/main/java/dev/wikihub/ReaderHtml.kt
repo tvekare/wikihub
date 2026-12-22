@@ -21,6 +21,7 @@ object ReaderHtml {
     private val scriptTag = Regex("""(?is)<script[^>]*>.*?</script>""")
     private val onAttrDouble = Regex("""(?i)\son[a-z]+\s*=\s*"[^"]*"""")
     private val onAttrSingle = Regex("""(?i)\son[a-z]+\s*=\s*'[^']*'""")
+    private val imgTag = Regex("""<img\b(?![^>]*\bloading\s*=)""", RegexOption.IGNORE_CASE)
 
     fun build(raw: String, colors: ReaderColors): String {
         val body =
@@ -31,6 +32,7 @@ object ReaderHtml {
                 .replace(scriptTag, "")
                 .replace(onAttrDouble, "")
                 .replace(onAttrSingle, "")
+                .replace(imgTag, "<img loading=\"lazy\"")
         val scheme = if (colors.background.luminance() < 0.5f) "dark" else "light"
         return """
 <!DOCTYPE html>
