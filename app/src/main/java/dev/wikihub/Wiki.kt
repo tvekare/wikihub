@@ -44,6 +44,7 @@ object Wiki {
         language: String,
         offsets: Map<Service, Int>,
         services: List<Service>,
+        limit: Int = SEARCH_LIMIT,
     ): Map<Service, ResultPage> =
         coroutineScope {
             services
@@ -57,6 +58,7 @@ object Wiki {
                                     if (service.hasLanguages) language else null,
                                     query,
                                     offset,
+                                    limit,
                                 )
                             }.getOrDefault(ResultPage(emptyList(), null))
                         service to page
@@ -82,11 +84,12 @@ object Wiki {
         language: String?,
         query: String,
         offset: Int,
+        limit: Int,
     ): ResultPage =
         if (service == Service.COMMONS) {
-            searchCommons(query, offset)
+            searchCommons(query, offset, limit)
         } else {
-            searchText(service, language, query, offset)
+            searchText(service, language, query, offset, limit)
         }
 
     private const val SEARCH_LIMIT = 20
@@ -96,13 +99,14 @@ object Wiki {
         language: String?,
         query: String,
         offset: Int,
+        limit: Int,
     ): ResultPage {
         val encoded = encode(query)
         val url =
             "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=$encoded&gsrnamespace=0&gsrlimit=$SEARCH_LIMIT&gsroffset=$offset" +
+                "&generator=search&gsrsearch=$encoded&gsrnamespace=0&gsrlimit=$limit&gsroffset=$offset" +
                 "&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=160" +
-                "&list=search&srsearch=$encoded&srnamespace=0&srlimit=$SEARCH_LIMIT&sroffset=$offset"
+                "&list=search&srsearch=$encoded&srnamespace=0&srlimit=$limit&sroffset=$offset"
         val json = httpGet(url) ?: return ResultPage(emptyList(), null)
         val root = runCatching { JSONObject(json) }.getOrNull() ?: return ResultPage(emptyList(), null)
         if (root.has("error")) return ResultPage(emptyList(), null)
@@ -149,10 +153,10 @@ object Wiki {
         return ResultPage(out, next)
     }
 
-    private suspend fun searchCommons(query: String, offset: Int): ResultPage {
+    private suspend fun searchCommons(query: String, offset: Int, limit: Int): ResultPage {
         val url =
             "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$SEARCH_LIMIT&gsroffset=$offset" +
+                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$limit&gsroffset=$offset" +
                 "&prop=imageinfo&iiprop=url&iiurlwidth=160"
         // CirrusSearch on Commons intermittently answers "too busy"; back off
         // and retry, then fall back to the regular page search if needed.
@@ -192,7 +196,7 @@ object Wiki {
         if (offset > 0) return ResultPage(emptyList(), null)
         val fallback =
             "https://commons.wikimedia.org/w/rest.php/v1/search/page" +
-                "?q=${encode(query)}&limit=$SEARCH_LIMIT"
+                "?q=${encode(query)}&limit=$limit"
         val json = httpGet(fallback) ?: return ResultPage(emptyList(), null)
         val pages =
             runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()

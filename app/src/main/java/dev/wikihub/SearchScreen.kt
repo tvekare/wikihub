@@ -62,11 +62,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+private const val INITIAL_RESULTS_PER_SOURCE = 8
 
 private data class CachedSearch(
-    val results: List<Wiki.Result>,
+    val byService: Map<Service, List<Wiki.Result>>,
     val cursors: Map<Service, Int?>,
 )
 
@@ -106,7 +110,9 @@ fun SearchScreen(
     val query = tab.query
     val initialKey = "$language|$query"
     val initialCache = remember(tab.id) { SearchCache.get(initialKey) }
-    var results by remember(tab.id) { mutableStateOf(initialCache?.results ?: emptyList()) }
+    var byService by remember(tab.id) {
+        mutableStateOf(initialCache?.byService ?: emptyMap<Service, List<Wiki.Result>>())
+    }
     var cursors by remember(tab.id) {
         mutableStateOf(initialCache?.cursors ?: emptyMap<Service, Int?>())
     }
@@ -119,7 +125,7 @@ fun SearchScreen(
     LaunchedEffect(tab.id, query, language, request) {
         val key = "$language|$query"
         if (query.isBlank()) {
-            results = emptyList()
+            byService = emptyMap()
             cursors = emptyMap()
             loading = false
             loadingMore = false
@@ -129,22 +135,35 @@ fun SearchScreen(
             loadingMore = false
             val cached = SearchCache.get(key)
             if (cached != null) {
-                results = cached.results
+                byService = cached.byService
                 cursors = cached.cursors
                 loading = false
                 return@LaunchedEffect
             }
+            byService = emptyMap()
+            cursors = emptyMap()
             loading = true
-            delay(300)
-            val offsets = Service.entries.associateWith { 0 }
-            val batch = Wiki.searchPage(query, language, offsets, Service.entries)
-            val fresh = Wiki.interleave(batch).distinctBy { Triple(it.service, it.language, it.title) }
-            val freshCursors = batch.mapValues { it.value.nextOffset }
-            results = fresh
-            cursors = freshCursors
-            SearchCache.put(key, CachedSearch(fresh, freshCursors))
-            loading = false
             if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+            delay(300)
+            coroutineScope {
+                Service.entries.forEach { service ->
+                    launch {
+                        val batch =
+                            Wiki.searchPage(
+                                query = query,
+                                language = language,
+                                offsets = mapOf(service to 0),
+                                services = listOf(service),
+                                limit = INITIAL_RESULTS_PER_SOURCE,
+                            )
+                        val page = batch[service] ?: return@launch
+                        byService = byService + (service to page.results)
+                        cursors = cursors + (service to page.nextOffset)
+                    }
+                }
+            }
+            SearchCache.put(key, CachedSearch(byService, cursors))
+            loading = false
         } else {
             val filter = tab.filter
             val services = if (filter == null) Service.entries else listOf(filter)
@@ -154,17 +173,22 @@ fun SearchScreen(
                 return@LaunchedEffect
             }
             val batch = Wiki.searchPage(query, language, offsets, offsets.keys.toList())
-            val more = Wiki.interleave(batch)
-            val merged =
-                (results + more).distinctBy { Triple(it.service, it.language, it.title) }
-            val mergedCursors = cursors + batch.mapValues { it.value.nextOffset }
-            results = merged
-            cursors = mergedCursors
-            SearchCache.put(key, CachedSearch(merged, mergedCursors))
+            val updated = byService.toMutableMap()
+            for ((service, page) in batch) {
+                updated[service] =
+                    (updated[service].orEmpty() + page.results)
+                        .distinctBy { Triple(it.service, it.language, it.title) }
+            }
+            byService = updated
+            cursors = cursors + batch.mapValues { it.value.nextOffset }
+            SearchCache.put(key, CachedSearch(byService, cursors))
             loadingMore = false
         }
     }
 
+    val results = remember(byService) {
+        Wiki.interleave(byService.mapValues { Wiki.ResultPage(it.value, null) })
+    }
     val filtered = remember(results, tab.filter) {
         if (tab.filter == null) results else results.filter { it.service == tab.filter }
     }
