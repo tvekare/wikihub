@@ -29,12 +29,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,22 +63,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+private data class CachedSearch(
+    val results: List<Wiki.Result>,
+    val cursors: Map<Service, Int?>,
+)
 
 private object SearchCache {
     private val entries =
-        object : LinkedHashMap<String, List<Wiki.Result>>(24, 0.75f, true) {
+        object : LinkedHashMap<String, CachedSearch>(16, 0.75f, true) {
             override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, List<Wiki.Result>>?,
-            ): Boolean = size > 24
+                eldest: MutableMap.MutableEntry<String, CachedSearch>?,
+            ): Boolean = size > 16
         }
 
     @Synchronized
-    fun get(key: String): List<Wiki.Result>? = entries[key]
+    fun get(key: String): CachedSearch? = entries[key]
 
     @Synchronized
     fun put(
         key: String,
-        value: List<Wiki.Result>,
+        value: CachedSearch,
     ) {
         entries[key] = value
     }
@@ -95,37 +104,102 @@ fun SearchScreen(
 ) {
     val language = tab.language ?: "en"
     val query = tab.query
-    var results by remember(tab.id) { mutableStateOf(SearchCache.get("$language|$query") ?: emptyList()) }
+    val initialKey = "$language|$query"
+    val initialCache = remember(tab.id) { SearchCache.get(initialKey) }
+    var results by remember(tab.id) { mutableStateOf(initialCache?.results ?: emptyList()) }
+    var cursors by remember(tab.id) {
+        mutableStateOf(initialCache?.cursors ?: emptyMap<Service, Int?>())
+    }
     var loading by remember(tab.id) { mutableStateOf(false) }
+    var loadingMore by remember(tab.id) { mutableStateOf(false) }
     var focused by remember(tab.id) { mutableStateOf(false) }
+    var request by remember(tab.id, query, language) { mutableStateOf(0) }
+    val listState = rememberLazyListState()
 
-    LaunchedEffect(tab.id, query, language) {
+    LaunchedEffect(tab.id, query, language, request) {
+        val key = "$language|$query"
         if (query.isBlank()) {
             results = emptyList()
+            cursors = emptyMap()
             loading = false
+            loadingMore = false
             return@LaunchedEffect
         }
-        val key = "$language|$query"
-        SearchCache.get(key)?.let {
-            results = it
+        if (request == 0) {
+            loadingMore = false
+            val cached = SearchCache.get(key)
+            if (cached != null) {
+                results = cached.results
+                cursors = cached.cursors
+                loading = false
+                return@LaunchedEffect
+            }
+            loading = true
+            delay(300)
+            val offsets = Service.entries.associateWith { 0 }
+            val batch = Wiki.searchPage(query, language, offsets, Service.entries)
+            val fresh = Wiki.interleave(batch).distinctBy { Triple(it.service, it.language, it.title) }
+            val freshCursors = batch.mapValues { it.value.nextOffset }
+            results = fresh
+            cursors = freshCursors
+            SearchCache.put(key, CachedSearch(fresh, freshCursors))
             loading = false
-            return@LaunchedEffect
+            if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+        } else {
+            val filter = tab.filter
+            val services = if (filter == null) Service.entries else listOf(filter)
+            val offsets = services.mapNotNull { s -> cursors[s]?.let { s to it } }.toMap()
+            if (offsets.isEmpty()) {
+                loadingMore = false
+                return@LaunchedEffect
+            }
+            val batch = Wiki.searchPage(query, language, offsets, offsets.keys.toList())
+            val more = Wiki.interleave(batch)
+            val merged =
+                (results + more).distinctBy { Triple(it.service, it.language, it.title) }
+            val mergedCursors = cursors + batch.mapValues { it.value.nextOffset }
+            results = merged
+            cursors = mergedCursors
+            SearchCache.put(key, CachedSearch(merged, mergedCursors))
+            loadingMore = false
         }
-        delay(300)
-        loading = true
-        val fresh = Wiki.searchAsync(query, language)
-        SearchCache.put(key, fresh)
-        results = fresh
-        loading = false
     }
 
     val filtered = remember(results, tab.filter) {
         if (tab.filter == null) results else results.filter { it.service == tab.filter }
     }
+    val hasMore = remember(cursors, tab.filter) {
+        val filter = tab.filter
+        if (filter == null) Service.entries.any { cursors[it] != null } else cursors[filter] != null
+    }
+
+    LaunchedEffect(tab.id, query, tab.filter) {
+        if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(listState, hasMore, loading, loadingMore, query, filtered.size) {
+        if (query.isBlank()) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.distinctUntilChanged().collect { (lastVisible, total) ->
+            if (hasMore && !loading && !loadingMore && total > 0 && lastVisible >= total - 5) {
+                val filter = tab.filter
+                val services = if (filter == null) Service.entries else listOf(filter)
+                if (services.any { cursors[it] != null }) {
+                    loadingMore = true
+                    request += 1
+                }
+            }
+        }
+    }
+
     val showFilters = focused || query.isNotBlank()
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = PaddingValues(top = 8.dp, bottom = 132.dp),
         ) {
@@ -140,6 +214,19 @@ fun SearchScreen(
             } else {
                 items(filtered, key = { "${it.service.name}|${it.language}|${it.title}" }) { result ->
                     ResultRow(result = result, fontScale = fontScale, onClick = { onOpen(result) })
+                }
+                if (loadingMore) {
+                    item(key = "search_loading_more") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    }
                 }
             }
         }

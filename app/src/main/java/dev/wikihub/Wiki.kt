@@ -6,7 +6,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -38,42 +37,167 @@ object Wiki {
 
     private val whitespace = Regex("\\s+")
 
-    suspend fun searchAll(query: String, language: String): List<Result> =
+    data class ResultPage(val results: List<Result>, val nextOffset: Int?)
+
+    suspend fun searchPage(
+        query: String,
+        language: String,
+        offsets: Map<Service, Int>,
+        services: List<Service>,
+    ): Map<Service, ResultPage> =
         coroutineScope {
-            val perService =
-                Service.entries
-                    .map { service ->
-                        async(Dispatchers.IO) {
+            services
+                .map { service ->
+                    async(Dispatchers.IO) {
+                        val offset = offsets[service] ?: 0
+                        val page =
                             runCatching {
-                                search(service, if (service.hasLanguages) language else null, query)
-                            }.getOrDefault(emptyList())
-                        }
-                    }.awaitAll()
-            // Interleave so one project never owns the whole top of the list.
-            val out = ArrayList<Result>()
-            val max = perService.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until max) {
-                for (list in perService) {
-                    list.getOrNull(i)?.let(out::add)
-                }
-            }
-            out
+                                search(
+                                    service,
+                                    if (service.hasLanguages) language else null,
+                                    query,
+                                    offset,
+                                )
+                            }.getOrDefault(ResultPage(emptyList(), null))
+                        service to page
+                    }
+                }.awaitAll()
+                .toMap()
         }
 
-    private suspend fun search(service: Service, language: String?, query: String): List<Result> =
-        if (service == Service.COMMONS) searchCommons(query) else searchText(service, language, query)
+    fun interleave(batch: Map<Service, ResultPage>): List<Result> {
+        val lists = Service.entries.mapNotNull { batch[it]?.results }.filter { it.isNotEmpty() }
+        val out = ArrayList<Result>()
+        val max = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until max) {
+            for (list in lists) {
+                list.getOrNull(i)?.let(out::add)
+            }
+        }
+        return out
+    }
+
+    private suspend fun search(
+        service: Service,
+        language: String?,
+        query: String,
+        offset: Int,
+    ): ResultPage =
+        if (service == Service.COMMONS) {
+            searchCommons(query, offset)
+        } else {
+            searchText(service, language, query, offset)
+        }
 
     private const val SEARCH_LIMIT = 20
 
-    private fun searchText(service: Service, language: String?, query: String): List<Result> {
+    private fun searchText(
+        service: Service,
+        language: String?,
+        query: String,
+        offset: Int,
+    ): ResultPage {
+        val encoded = encode(query)
         val url =
-            "https://${service.host(language)}/w/rest.php/v1/search/page" +
+            "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
+                "&generator=search&gsrsearch=$encoded&gsrnamespace=0&gsrlimit=$SEARCH_LIMIT&gsroffset=$offset" +
+                "&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=160" +
+                "&list=search&srsearch=$encoded&srnamespace=0&srlimit=$SEARCH_LIMIT&sroffset=$offset"
+        val json = httpGet(url) ?: return ResultPage(emptyList(), null)
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return ResultPage(emptyList(), null)
+        if (root.has("error")) return ResultPage(emptyList(), null)
+        val queryObj = root.optJSONObject("query") ?: return ResultPage(emptyList(), null)
+        val search =
+            queryObj.optJSONArray("search")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            } ?: emptyList()
+        val pages =
+            queryObj.optJSONArray("pages")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            } ?: emptyList()
+        val byTitle = pages.associateBy { it.optString("title") }
+        val out = ArrayList<Result>()
+        for (item in search) {
+            val title = item.optString("title").trim()
+            if (title.isEmpty()) continue
+            val page = byTitle[title]
+            val excerpt =
+                runCatching {
+                    Html.fromHtml(item.optString("snippet"), Html.FROM_HTML_MODE_LEGACY).toString()
+                }.getOrDefault("")
+            val description =
+                page?.optString("description")?.takeIf { it.isNotBlank() && it != "null" }
+            val snippet = (description ?: excerpt).replace(whitespace, " ").trim()
+            val thumbnail =
+                page
+                    ?.optJSONObject("thumbnail")
+                    ?.optString("source")
+                    ?.let { if (it.startsWith("//")) "https:$it" else it }
+                    ?.takeIf { it.isNotBlank() }
+            out += Result(service, language, title, snippet, thumbnail)
+        }
+        val next =
+            root
+                .optJSONObject("continue")
+                ?.let { cont ->
+                    when {
+                        cont.has("sroffset") -> cont.optInt("sroffset")
+                        cont.has("gsroffset") -> cont.optInt("gsroffset")
+                        else -> null
+                    }
+                }?.takeIf { out.isNotEmpty() && it > offset }
+        return ResultPage(out, next)
+    }
+
+    private suspend fun searchCommons(query: String, offset: Int): ResultPage {
+        val url =
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
+                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$SEARCH_LIMIT&gsroffset=$offset" +
+                "&prop=imageinfo&iiprop=url&iiurlwidth=160"
+        // CirrusSearch on Commons intermittently answers "too busy"; back off
+        // and retry, then fall back to the regular page search if needed.
+        repeat(3) { attempt ->
+            val json = httpGet(url)
+            val root = if (json != null) runCatching { JSONObject(json) }.getOrNull() else null
+            if (root != null && !root.has("error")) {
+                val pages =
+                    root.optJSONObject("query")?.optJSONArray("pages")
+                        ?: return ResultPage(emptyList(), null)
+                val sorted =
+                    (0 until pages.length())
+                        .mapNotNull { pages.optJSONObject(it) }
+                        .sortedBy { it.optInt("index", Int.MAX_VALUE) }
+                val results =
+                    sorted.mapNotNull { page ->
+                        val title = page.optString("title").trim()
+                        if (title.isEmpty()) return@mapNotNull null
+                        val thumb =
+                            page
+                                .optJSONArray("imageinfo")
+                                ?.optJSONObject(0)
+                                ?.optString("thumburl")
+                                ?.let { if (it.startsWith("//")) "https:$it" else it }
+                                ?.takeIf { it.isNotBlank() }
+                        Result(Service.COMMONS, null, title, "", thumb)
+                    }
+                val next =
+                    root
+                        .optJSONObject("continue")
+                        ?.optInt("gsroffset", -1)
+                        ?.takeIf { results.isNotEmpty() && it > offset }
+                return ResultPage(results, next)
+            }
+            if (attempt < 2) delay(400L * (attempt + 1))
+        }
+        if (offset > 0) return ResultPage(emptyList(), null)
+        val fallback =
+            "https://commons.wikimedia.org/w/rest.php/v1/search/page" +
                 "?q=${encode(query)}&limit=$SEARCH_LIMIT"
-        val json = httpGet(url) ?: return emptyList()
+        val json = httpGet(fallback) ?: return ResultPage(emptyList(), null)
         val pages =
             runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()
-                ?: return emptyList()
-        return parseRestPages(service, language, pages)
+                ?: return ResultPage(emptyList(), null)
+        return ResultPage(parseRestPages(Service.COMMONS, null, pages), null)
     }
 
     private fun parseRestPages(
@@ -101,47 +225,6 @@ object Wiki {
             out += Result(service, language, title, snippet, thumbnail)
         }
         return out
-    }
-
-    private suspend fun searchCommons(query: String): List<Result> {
-        val url =
-            "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$SEARCH_LIMIT" +
-                "&prop=imageinfo&iiprop=url&iiurlwidth=160"
-        // CirrusSearch on Commons intermittently answers "too busy"; back off
-        // and retry, then fall back to the regular page search if needed.
-        repeat(3) { attempt ->
-            val json = httpGet(url)
-            val root = if (json != null) runCatching { JSONObject(json) }.getOrNull() else null
-            if (root != null && !root.has("error")) {
-                val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
-                val sorted =
-                    (0 until pages.length())
-                        .mapNotNull { pages.optJSONObject(it) }
-                        .sortedBy { it.optInt("index", Int.MAX_VALUE) }
-                return sorted.mapNotNull { page ->
-                    val title = page.optString("title").trim()
-                    if (title.isEmpty()) return@mapNotNull null
-                    val thumb =
-                        page
-                            .optJSONArray("imageinfo")
-                            ?.optJSONObject(0)
-                            ?.optString("thumburl")
-                            ?.let { if (it.startsWith("//")) "https:$it" else it }
-                            ?.takeIf { it.isNotBlank() }
-                    Result(Service.COMMONS, null, title, "", thumb)
-                }
-            }
-            if (attempt < 2) delay(400L * (attempt + 1))
-        }
-        val fallback =
-            "https://commons.wikimedia.org/w/rest.php/v1/search/page" +
-                "?q=${encode(query)}&limit=$SEARCH_LIMIT"
-        val json = httpGet(fallback) ?: return emptyList()
-        val pages =
-            runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()
-                ?: return emptyList()
-        return parseRestPages(Service.COMMONS, null, pages)
     }
 
     fun page(service: Service, language: String?, title: String): Page? {
@@ -245,7 +328,4 @@ object Wiki {
         }
         return null
     }
-
-    suspend fun searchAsync(query: String, language: String): List<Result> =
-        withContext(Dispatchers.IO) { searchAll(query, language) }
 }
