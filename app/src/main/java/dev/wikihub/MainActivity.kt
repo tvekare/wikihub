@@ -67,10 +67,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-private data class Incoming(val service: Service, val text: String, val token: Long = System.nanoTime())
+private data class Incoming(val text: String, val token: Long = System.nanoTime())
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 class MainActivity : ComponentActivity() {
@@ -108,16 +106,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        val service =
-            intent?.getStringExtra(EXTRA_SERVICE)?.let {
-                runCatching { Service.valueOf(it) }.getOrNull()
-            } ?: return
-        val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty()
-        if (text.isNotEmpty()) incoming = Incoming(service, text)
+        val text = intent?.getStringExtra(EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isNotEmpty()) incoming = Incoming(text)
     }
 
     companion object {
-        const val EXTRA_SERVICE = "service"
         const val EXTRA_TEXT = "text"
     }
 }
@@ -186,21 +179,14 @@ private fun App(
 
     LaunchedEffect(incoming) {
         val inc = incoming ?: return@LaunchedEffect
-        val language = if (inc.service.hasLanguages) store.defaultLang(inc.service) else null
-        val resolved = withContext(Dispatchers.IO) { Wiki.resolve(inc.service, language, inc.text) }
         tabHistory.add(store.activeId)
-        if (resolved != null) {
-            store.add(store.freshTab(TabKind.PAGE, inc.service, language, resolved))
-        } else {
-            store.add(
-                store.freshTab(
-                    kind = TabKind.SEARCH,
-                    language = language ?: store.effectiveSearchLang(),
-                    query = inc.text,
-                    filter = inc.service,
-                ),
-            )
-        }
+        store.add(
+            store.freshTab(
+                kind = TabKind.SEARCH,
+                language = store.effectiveSearchLang(),
+                query = inc.text,
+            ),
+        )
         onIncomingDone()
     }
 
