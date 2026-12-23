@@ -111,7 +111,7 @@ fun SearchScreen(
             loading = false
             return@LaunchedEffect
         }
-        delay(250)
+        delay(300)
         loading = true
         val fresh = Wiki.searchAsync(query, language)
         SearchCache.put(key, fresh)

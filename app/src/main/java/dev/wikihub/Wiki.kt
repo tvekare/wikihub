@@ -63,11 +63,24 @@ object Wiki {
     private suspend fun search(service: Service, language: String?, query: String): List<Result> =
         if (service == Service.COMMONS) searchCommons(query) else searchText(service, language, query)
 
+    private const val SEARCH_LIMIT = 20
+
     private fun searchText(service: Service, language: String?, query: String): List<Result> {
         val url =
             "https://${service.host(language)}/w/rest.php/v1/search/page" +
-                "?q=${encode(query)}&limit=10"
-        val pages = JSONObject(httpGet(url) ?: return emptyList()).optJSONArray("pages") ?: return emptyList()
+                "?q=${encode(query)}&limit=$SEARCH_LIMIT"
+        val json = httpGet(url) ?: return emptyList()
+        val pages =
+            runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()
+                ?: return emptyList()
+        return parseRestPages(service, language, pages)
+    }
+
+    private fun parseRestPages(
+        service: Service,
+        language: String?,
+        pages: org.json.JSONArray,
+    ): List<Result> {
         val out = ArrayList<Result>()
         for (i in 0 until pages.length()) {
             val page = pages.optJSONObject(i) ?: continue
@@ -93,38 +106,42 @@ object Wiki {
     private suspend fun searchCommons(query: String): List<Result> {
         val url =
             "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=10" +
+                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$SEARCH_LIMIT" +
                 "&prop=imageinfo&iiprop=url&iiurlwidth=160"
-        // Commons search occasionally answers "too busy"; one quiet retry covers it.
-        repeat(2) { attempt ->
-            val json = httpGet(url) ?: return emptyList()
-            val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
-            if (root.has("error")) {
-                if (attempt == 0) {
-                    delay(350)
-                    return@repeat
+        // CirrusSearch on Commons intermittently answers "too busy"; back off
+        // and retry, then fall back to the regular page search if needed.
+        repeat(3) { attempt ->
+            val json = httpGet(url)
+            val root = if (json != null) runCatching { JSONObject(json) }.getOrNull() else null
+            if (root != null && !root.has("error")) {
+                val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+                val sorted =
+                    (0 until pages.length())
+                        .mapNotNull { pages.optJSONObject(it) }
+                        .sortedBy { it.optInt("index", Int.MAX_VALUE) }
+                return sorted.mapNotNull { page ->
+                    val title = page.optString("title").trim()
+                    if (title.isEmpty()) return@mapNotNull null
+                    val thumb =
+                        page
+                            .optJSONArray("imageinfo")
+                            ?.optJSONObject(0)
+                            ?.optString("thumburl")
+                            ?.let { if (it.startsWith("//")) "https:$it" else it }
+                            ?.takeIf { it.isNotBlank() }
+                    Result(Service.COMMONS, null, title, "", thumb)
                 }
-                return emptyList()
             }
-            val pages = root.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
-            val sorted =
-                (0 until pages.length())
-                    .mapNotNull { pages.optJSONObject(it) }
-                    .sortedBy { it.optInt("index", Int.MAX_VALUE) }
-            return sorted.mapNotNull { page ->
-                val title = page.optString("title").trim()
-                if (title.isEmpty()) return@mapNotNull null
-                val thumb =
-                    page
-                        .optJSONArray("imageinfo")
-                        ?.optJSONObject(0)
-                        ?.optString("thumburl")
-                        ?.let { if (it.startsWith("//")) "https:$it" else it }
-                        ?.takeIf { it.isNotBlank() }
-                Result(Service.COMMONS, null, title, "", thumb)
-            }
+            if (attempt < 2) delay(400L * (attempt + 1))
         }
-        return emptyList()
+        val fallback =
+            "https://commons.wikimedia.org/w/rest.php/v1/search/page" +
+                "?q=${encode(query)}&limit=$SEARCH_LIMIT"
+        val json = httpGet(fallback) ?: return emptyList()
+        val pages =
+            runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()
+                ?: return emptyList()
+        return parseRestPages(Service.COMMONS, null, pages)
     }
 
     fun page(service: Service, language: String?, title: String): Page? {
@@ -196,26 +213,38 @@ object Wiki {
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun httpGet(url: String): String? =
-        runCatching {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", UA)
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Accept-Encoding", "gzip")
-            connection.useCaches = true
-            try {
-                if (connection.responseCode !in 200..299) return@runCatching null
-                val raw = connection.inputStream
-                val gzip = connection.contentEncoding?.contains("gzip", ignoreCase = true) == true
-                val stream = if (gzip) GZIPInputStream(raw) else raw
-                stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                connection.disconnect()
+    private fun httpGet(url: String): String? {
+        repeat(2) { attempt ->
+            val result =
+                runCatching {
+                    val connection = URL(url).openConnection() as HttpURLConnection
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 15_000
+                    connection.instanceFollowRedirects = true
+                    connection.setRequestProperty("User-Agent", UA)
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Accept-Encoding", "gzip")
+                    connection.useCaches = true
+                    try {
+                        if (connection.responseCode !in 200..299) return@runCatching null
+                        val raw = connection.inputStream
+                        val gzip = connection.contentEncoding?.contains("gzip", ignoreCase = true) == true
+                        val stream = if (gzip) GZIPInputStream(raw) else raw
+                        stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } finally {
+                        connection.disconnect()
+                    }
+                }.getOrNull()
+            if (result != null) return result
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(250)
+                } catch (_: InterruptedException) {
+                }
             }
-        }.getOrNull()
+        }
+        return null
+    }
 
     suspend fun searchAsync(query: String, language: String): List<Result> =
         withContext(Dispatchers.IO) { searchAll(query, language) }
