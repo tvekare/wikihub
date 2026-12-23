@@ -295,17 +295,34 @@ private fun ResultRow(
         Thumb(url = result.thumbnail, size = 60.dp)
         if (!result.thumbnail.isNullOrBlank()) Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                result.label,
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = (17f * fontScale).sp,
-                        lineHeight = (22f * fontScale).sp,
-                    ),
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    result.label,
+                    modifier = Modifier.weight(1f),
+                    style =
+                        MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = (17f * fontScale).sp,
+                            lineHeight = (22f * fontScale).sp,
+                        ),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Text(
+                        result.service.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
             if (result.snippet.isNotBlank()) {
                 Text(
                     result.snippet,
@@ -320,15 +337,6 @@ private fun ResultRow(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Text(
-                captionFor(result),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(top = 3.dp),
-            )
         }
     }
 }
-
-private fun captionFor(result: Wiki.Result): String =
-    listOfNotNull(result.service.label, result.language?.uppercase()).joinToString(" · ")

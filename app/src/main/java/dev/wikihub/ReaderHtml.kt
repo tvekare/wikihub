@@ -50,6 +50,42 @@ object ReaderHtml {
   --surface: ${colors.surface.css()};
   --surface-high: ${colors.surfaceHigh.css()};
   --surface-lowest: ${colors.surfaceLowest.css()};
+  --color-base: var(--fg);
+  --color-emphasized: var(--fg);
+  --color-neutral: var(--fg);
+  --color-subtle: var(--muted);
+  --color-placeholder: var(--muted);
+  --color-progressive: var(--link);
+  --color-progressive--hover: var(--link);
+  --color-link: var(--link);
+  --color-success: var(--link);
+  --color-warning: var(--fg);
+  --color-error: var(--link);
+  --color-destructive: var(--link);
+  --border-color-base: var(--border);
+  --border-color-subtle: var(--border);
+  --border-color-muted: var(--border);
+  --border-color-interactive: var(--border);
+  --border-color-interactive--hover: var(--link);
+  --border-color-progressive: var(--border);
+  --border-color-success: var(--border);
+  --border-color-notice: var(--border);
+  --border-color-warning: var(--border);
+  --border-color-error: var(--border);
+  --background-color-base: var(--bg);
+  --background-color-neutral: var(--surface);
+  --background-color-neutral-subtle: var(--surface-high);
+  --background-color-interactive: var(--surface-high);
+  --background-color-interactive-subtle: var(--surface-high);
+  --background-color-success: var(--surface-high);
+  --background-color-success-subtle: var(--surface-high);
+  --background-color-warning: var(--surface-high);
+  --background-color-warning-subtle: var(--surface-high);
+  --background-color-error: var(--surface-high);
+  --background-color-error-subtle: var(--surface-high);
+  --background-color-progressive: var(--link);
+  --background-color-progressive-subtle: var(--surface-high);
+  --background-color-notice: var(--surface-high);
 }
 * { box-sizing: border-box; }
 html, body {
@@ -176,6 +212,37 @@ figcaption, .thumbcaption {
 .mw-parser-output .portable-infobox tr:last-child td,
 .mw-parser-output .portable-infobox tr:last-child th { border-bottom: none !important; }
 .mw-parser-output .infobox img, .mw-parser-output .portable-infobox img { border-radius: 8px; }
+
+/* Wikisource header and navigation templates */
+.mw-parser-output #ws-data { display: none !important; }
+.mw-parser-output .wst-header-mainblock {
+  display: flex; align-items: center; margin: 1em 0 0.5em !important;
+  padding: 10px 12px !important; border: 1px solid var(--border) !important;
+  border-radius: 14px; background: var(--surface) !important; color: var(--fg) !important;
+}
+.mw-parser-output .wst-header-pretitle {
+  display: block; font-size: 0.82em; color: var(--muted) !important;
+}
+.mw-parser-output .wst-header-title-text {
+  font-size: 1.22em; font-weight: 700 !important; color: var(--fg) !important;
+}
+.mw-parser-output .wst-header-notes {
+  display: block !important; width: auto !important;
+  margin: 0 0 1em !important; padding: 10px 12px !important;
+  border: 1px solid var(--border) !important; border-radius: 14px;
+  background: var(--surface) !important; color: var(--muted) !important;
+  font-size: 0.88em; line-height: 1.5;
+}
+.mw-parser-output .wst-header-notes p { margin: 0.4em 0 0; }
+.mw-parser-output .plainSister {
+  float: none !important; width: auto !important; margin: 0 0 6px !important;
+  padding: 0 !important; border: none !important; background: transparent !important;
+  color: var(--muted) !important; font-size: 0.9em !important;
+  list-style: none !important;
+}
+.mw-parser-output .plainSister img { border-radius: 3px; }
+.mw-parser-output .wst-header-back,
+.mw-parser-output .wst-header-forward { color: var(--link) !important; }
 
 .mw-parser-output .mw-editsection, #toc, .toc, .navbox, .vertical-navbox,
 .mw-parser-output .sistersitebox, .mw-parser-output .side-box, .mw-parser-output .portalbox {
