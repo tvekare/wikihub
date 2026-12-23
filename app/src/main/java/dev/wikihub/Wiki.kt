@@ -16,7 +16,9 @@ import java.util.zip.GZIPInputStream
 object Wiki {
     private const val UA = "WikiHub/0.1 (https://github.com/tvekare/wikihub)"
 
-    data class Page(val title: String, val html: String)
+    data class Media(val type: String, val src: String, val full: String, val title: String)
+
+    data class Page(val title: String, val html: String, val media: Media? = null)
 
     private val pageCache =
         object : LinkedHashMap<String, Page>(32, 0.75f, true) {
@@ -137,10 +139,46 @@ object Wiki {
                 val root = JSONObject(json)
                 if (root.has("error")) return@runCatching null
                 val parse = root.optJSONObject("parse") ?: return@runCatching null
-                Page(parse.optString("title", title), parse.optString("text"))
+                val resolvedTitle = parse.optString("title", title)
+                val media =
+                    if (service == Service.COMMONS && resolvedTitle.startsWith("File:", ignoreCase = true)) {
+                        commonsMedia(resolvedTitle)
+                    } else {
+                        null
+                    }
+                Page(resolvedTitle, parse.optString("text"), media)
             }.getOrNull() ?: return null
         synchronized(pageCache) { pageCache[key] = page }
         return page
+    }
+
+    private fun commonsMedia(fileTitle: String): Media? {
+        val url =
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
+                "&titles=${encode(fileTitle)}&prop=imageinfo&iiprop=url%7Cmime%7Csize&iiurlwidth=1400"
+        val json = httpGet(url) ?: return null
+        return runCatching {
+            val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages")
+                ?: return@runCatching null
+            val info = pages.optJSONObject(0)?.optJSONArray("imageinfo")?.optJSONObject(0)
+                ?: return@runCatching null
+            val original = info.optString("url").takeIf { it.isNotBlank() } ?: return@runCatching null
+            val thumb = info.optString("thumburl").takeIf { it.isNotBlank() }
+            val mime = info.optString("mime").lowercase()
+            val type =
+                when {
+                    mime.startsWith("image/") -> "image"
+                    mime.startsWith("video/") -> "video"
+                    mime.startsWith("audio/") -> "audio"
+                    else -> return@runCatching null
+                }
+            val directImage =
+                mime in
+                    setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml")
+            val full = if (type == "image" && !directImage) (thumb ?: original) else original
+            val src = if (type == "audio") original else (thumb ?: original)
+            Media(type, src, full, fileTitle.removePrefix("File:"))
+        }.getOrNull()
     }
 
     fun resolve(service: Service, language: String?, text: String): String? {

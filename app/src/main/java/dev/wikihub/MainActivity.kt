@@ -394,6 +394,7 @@ private fun ReaderTab(
     val context = LocalContext.current
     var linkTarget by remember(tab.id) { mutableStateOf<Target?>(null) }
     var externalLink by remember(tab.id) { mutableStateOf<String?>(null) }
+    var mediaItem by remember(tab.id) { mutableStateOf<MediaItem?>(null) }
     val pageTarget = Target(tab.service, tab.language, tab.title.orEmpty())
     val bookmarked = store.isBookmarked(pageTarget)
 
@@ -450,6 +451,7 @@ private fun ReaderTab(
             fontSize = store.fontSize,
             onNavigate = onNavigate,
             onOpenExternal = { url -> openExternal(context, url) },
+            onOpenMedia = { mediaItem = it },
             onLongPressLink = { url ->
                 val target = WikiUrls.parse(url, tab.service, tab.language)
                 if (target != null) {
@@ -478,6 +480,10 @@ private fun ReaderTab(
                 externalLink = null
             },
         )
+    }
+
+    mediaItem?.let { item ->
+        MediaViewerDialog(item = item, onDismiss = { mediaItem = null })
     }
 }
 

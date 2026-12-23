@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -37,10 +38,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+class MediaBridge(private val view: WikiWebView) {
+    @JavascriptInterface
+    fun open(type: String, url: String, title: String) {
+        view.post { view.onMedia?.invoke(type, url, title) }
+    }
+}
+
 class WikiWebView(context: Context) : WebView(context) {
     var onNavigate: ((String) -> Boolean)? = null
     var onLinkLongPress: ((String) -> Unit)? = null
     var onRendered: (() -> Unit)? = null
+    var onMedia: ((String, String, String) -> Unit)? = null
     var loadedKey: String? = null
 
     private fun linkAtPress(): String? {
@@ -90,6 +99,7 @@ fun ReaderScreen(
     onNavigate: (Target) -> Unit,
     onOpenExternal: (String) -> Unit,
     onLongPressLink: (String) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val title = tab.title.orEmpty()
@@ -134,7 +144,7 @@ fun ReaderScreen(
         contentAlignment = Alignment.Center,
     ) {
         if (page != null) {
-            val html = remember(page.html, colors) { ReaderHtml.build(page.html, colors) }
+            val html = remember(page.html, colors, page.media) { ReaderHtml.build(page.html, colors, page.media) }
             val baseUrl = "https://${service.host(language)}/wiki/"
             AndroidView(
                 modifier = Modifier.fillMaxSize().alpha(contentAlpha),
@@ -154,6 +164,7 @@ fun ReaderScreen(
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         attachLongPress()
+                        addJavascriptInterface(MediaBridge(this), "WikiHubMedia")
                         webViewClient =
                             object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
@@ -174,6 +185,7 @@ fun ReaderScreen(
                     webView.setBackgroundColor(colors.background.toArgb())
                     webView.settings.textZoom = (fontSize * 100f / 16f).roundToInt()
                     webView.onLinkLongPress = onLongPressLink
+                    webView.onMedia = { type, url, title -> onOpenMedia(MediaItem(type, url, title)) }
                     webView.onRendered = { rendered = true }
                     webView.onNavigate = { url ->
                         val target = WikiUrls.parse(url, service, language)

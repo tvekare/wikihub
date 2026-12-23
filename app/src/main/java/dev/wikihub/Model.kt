@@ -118,6 +118,8 @@ data class Tab(
     }
 }
 
+data class MediaItem(val type: String, val url: String, val title: String)
+
 data class Target(val service: Service, val language: String?, val title: String) {
     fun toJson(): JSONObject =
         JSONObject().apply {

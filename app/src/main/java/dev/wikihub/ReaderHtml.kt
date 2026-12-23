@@ -23,7 +23,14 @@ object ReaderHtml {
     private val onAttrSingle = Regex("""(?i)\son[a-z]+\s*=\s*'[^']*'""")
     private val imgTag = Regex("""<img\b(?![^>]*\bloading\s*=)""", RegexOption.IGNORE_CASE)
 
-    fun build(raw: String, colors: ReaderColors): String {
+    private fun attr(value: String): String =
+        value
+            .replace("&", "&amp;")
+            .replace("\"", "&quot;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+
+    fun build(raw: String, colors: ReaderColors, media: Wiki.Media? = null): String {
         val body =
             raw
                 .replace("src=\"//", "src=\"https://")
@@ -34,6 +41,16 @@ object ReaderHtml {
                 .replace(onAttrSingle, "")
                 .replace(imgTag, "<img loading=\"lazy\"")
         val scheme = if (colors.background.luminance() < 0.5f) "dark" else "light"
+        val mediaHtml =
+            when (media?.type) {
+                "video" ->
+                    """<div class="commons-media-card video-card" data-media-type="video" data-media-url="${attr(media.full)}" data-media-title="${attr(media.title)}">${if (media.src.isNotBlank()) """<img src="${attr(media.src)}" alt="${attr(media.title)}">""" else ""}<div class="media-play">&#9654;</div></div>"""
+                "audio" ->
+                    """<div class="commons-media-card audio-card"><audio controls src="${attr(media.full)}"></audio></div>"""
+                "image" ->
+                    """<div class="commons-media-card"><img src="${attr(media.src)}" data-full-url="${attr(media.full)}" alt="${attr(media.title)}" loading="eager"></div>"""
+                else -> ""
+            }
         return """
 <!DOCTYPE html>
 <html><head>
@@ -97,6 +114,23 @@ body {
   font-size: 16px; line-height: 1.62; padding: 4px 18px 56px;
   overflow-wrap: break-word;
 }
+.commons-media-card {
+  margin: 0 0 1.2em; border-radius: 14px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border); position: relative;
+}
+.commons-media-card img {
+  display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain;
+  background: var(--surface-lowest);
+}
+.commons-media-card.video-card { background: #000; cursor: pointer; }
+.commons-media-card .media-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 56px; height: 56px; border-radius: 50%; background: rgba(0, 0, 0, 0.62);
+  color: #fff; display: flex; align-items: center; justify-content: center;
+  font-size: 24px; padding-left: 3px; pointer-events: none;
+}
+.commons-media-card.audio-card { padding: 12px; }
+.commons-media-card audio { width: 100%; display: block; }
 a { color: var(--link); text-decoration: none; }
 a:active { opacity: 0.55; }
 p { margin: 0 0 0.95em; }
@@ -158,7 +192,8 @@ figcaption, .thumbcaption {
   -webkit-overflow-scrolling: touch;
 }
 .mw-parser-output .table-wrap table {
-  margin: 0; width: 100%; border-collapse: collapse; border-spacing: 0;
+  margin: 0; width: 100% !important; min-width: 100% !important; max-width: none;
+  border-collapse: collapse; border-spacing: 0;
   background: transparent !important; font-size: 0.9em;
 }
 .mw-parser-output .table-wrap caption {
@@ -214,7 +249,9 @@ figcaption, .thumbcaption {
 .mw-parser-output .infobox img, .mw-parser-output .portable-infobox img { border-radius: 8px; }
 
 /* Wikisource header and navigation templates */
-.mw-parser-output #ws-data { display: none !important; }
+.mw-parser-output #ws-data,
+.mw-parser-output .mw-slot-header,
+.mw-parser-output mediainfoview { display: none !important; }
 .mw-parser-output .wst-header-mainblock {
   display: flex; align-items: center; margin: 1em 0 0.5em !important;
   padding: 10px 12px !important; border: 1px solid var(--border) !important;
@@ -272,6 +309,7 @@ figcaption, .thumbcaption {
 </style>
 </head>
 <body>
+$mediaHtml
 $body
 <script>$JS</script>
 </body></html>
@@ -300,6 +338,11 @@ $body
       var level = parseInt(h.tagName.substring(1), 10) || 2;
       while (open.length && open[open.length - 1].level >= level) open.pop();
       var block = (node.classList && node.classList.contains('mw-heading')) ? node : h;
+      var label = (h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!label) {
+        if (block.parentNode) block.parentNode.removeChild(block);
+        return;
+      }
       var body = document.createElement('div');
       body.className = 'section-body';
       // Only top-level sections start collapsed. Subsections are open once their parent is opened.
@@ -337,11 +380,64 @@ $body
   });
 
   document.querySelectorAll('img').forEach(function (img) {
-    img.loading = 'lazy';
     if (img.getAttribute('src') && img.getAttribute('src').indexOf('//') === 0) {
       img.setAttribute('src', 'https:' + img.getAttribute('src'));
     }
   });
+
+  function fullUrl(src) {
+    if (!src) return '';
+    if (src.indexOf('//') === 0) src = 'https:' + src;
+    var clean = src.split('?')[0];
+    clean = clean.replace('//thumb.wikimedia.org/', '//upload.wikimedia.org/');
+    var m = clean.match(/^(https?:\/\/[^\/]+)\/(.+)\/thumb\/(.+)\/[^\/]+$/);
+    if (m) return m[1] + '/' + m[2] + '/' + m[3];
+    return clean;
+  }
+
+  document.addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+    var media = target.closest('[data-media-type]');
+    if (media) {
+      var murl = media.getAttribute('data-media-url') || '';
+      if (murl && window.WikiHubMedia) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.WikiHubMedia.open(
+          media.getAttribute('data-media-type') || 'image',
+          murl,
+          media.getAttribute('data-media-title') || ''
+        );
+      }
+      return;
+    }
+    var img = target.closest('img');
+    if (img) {
+      if (img.closest('.ws-header, .plainSister, .mwe-math-element')) return;
+      var rect = img.getBoundingClientRect();
+      if (rect.width >= 48 || rect.height >= 48 || img.getAttribute('data-full-url')) {
+        var full = img.getAttribute('data-full-url') ||
+          fullUrl(img.getAttribute('src') ? new URL(img.getAttribute('src'), document.baseURI).href : (img.currentSrc || ''));
+        if (full && window.WikiHubMedia) {
+          e.preventDefault();
+          e.stopPropagation();
+          window.WikiHubMedia.open('image', full, img.getAttribute('alt') || '');
+        }
+      }
+      return;
+    }
+    var video = target.closest('video');
+    if (video) {
+      var vsrc = video.currentSrc || video.getAttribute('src') ||
+        (video.querySelector('source') ? video.querySelector('source').src : '');
+      if (vsrc && window.WikiHubMedia) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.WikiHubMedia.open('video', vsrc, '');
+      }
+    }
+  }, true);
 })();
         """.trimIndent()
 }
