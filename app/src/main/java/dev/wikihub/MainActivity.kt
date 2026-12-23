@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -362,9 +363,11 @@ private fun SearchTab(
     onMenu: () -> Unit,
     onOpenPage: (Target) -> Unit,
 ) {
+    val homeItems = if (store.homeList == HomeList.RECENTS) store.recents else store.bookmarks
     SearchScreen(
         tab = tab,
         fontScale = store.fontSize / 17f,
+        homeItems = homeItems,
         onMenu = onMenu,
         onQueryChange = { store.update(tab.copy(query = it)) },
         onFilterChange = { store.update(tab.copy(filter = it)) },
@@ -375,6 +378,7 @@ private fun SearchTab(
         onOpen = { result ->
             onOpenPage(Target(result.service, result.language, result.title))
         },
+        onOpenHome = onOpenPage,
     )
 }
 
@@ -390,6 +394,12 @@ private fun ReaderTab(
     val context = LocalContext.current
     var linkTarget by remember(tab.id) { mutableStateOf<Target?>(null) }
     var externalLink by remember(tab.id) { mutableStateOf<String?>(null) }
+    val pageTarget = Target(tab.service, tab.language, tab.title.orEmpty())
+    val bookmarked = store.isBookmarked(pageTarget)
+
+    LaunchedEffect(tab.id, tab.service, tab.language, tab.title) {
+        if (!tab.title.isNullOrBlank()) store.recordRecent(pageTarget)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -410,6 +420,24 @@ private fun ReaderTab(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
             )
+            IconButton(
+                onClick = { store.toggleBookmark(pageTarget) },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (bookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline,
+                    ),
+                    contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
+                    tint =
+                        if (bookmarked) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             if (tab.service.hasLanguages) {
                 LanguageButton(
                     code = tab.language ?: "en",

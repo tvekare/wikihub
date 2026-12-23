@@ -1,5 +1,11 @@
 package dev.wikihub
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -9,14 +15,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
@@ -74,16 +85,19 @@ private object SearchCache {
 fun SearchScreen(
     tab: Tab,
     fontScale: Float,
+    homeItems: List<Target>,
     onMenu: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFilterChange: (Service?) -> Unit,
     onLanguageChange: (String) -> Unit,
     onOpen: (Wiki.Result) -> Unit,
+    onOpenHome: (Target) -> Unit,
 ) {
     val language = tab.language ?: "en"
     val query = tab.query
     var results by remember(tab.id) { mutableStateOf(SearchCache.get("$language|$query") ?: emptyList()) }
     var loading by remember(tab.id) { mutableStateOf(false) }
+    var focused by remember(tab.id) { mutableStateOf(false) }
 
     LaunchedEffect(tab.id, query, language) {
         if (query.isBlank()) {
@@ -108,116 +122,136 @@ fun SearchScreen(
     val filtered = remember(results, tab.filter) {
         if (tab.filter == null) results else results.filter { it.service == tab.filter }
     }
-    val centered = query.isBlank()
+    val showFilters = focused || query.isNotBlank()
 
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(if (centered) 1f else 0.0001f))
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 132.dp),
         ) {
-            MenuButton(onMenu)
-            Surface(
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+            if (query.isBlank()) {
+                items(homeItems, key = { "home|${it.service.name}|${it.language}|${it.title}" }) { target ->
+                    ResultRow(
+                        result = Wiki.Result(target.service, target.language, target.title, "", null),
+                        fontScale = fontScale,
+                        onClick = { onOpenHome(target) },
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                        if (query.isEmpty()) {
-                            Text(
-                                "Search",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle =
-                                MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onQueryChange("") },
-                            modifier = Modifier.size(30.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
                 }
-            }
-            LanguageButton(code = language, onPick = onLanguageChange)
-        }
-
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterPill(
-                label = "All",
-                selected = tab.filter == null,
-                onClick = { onFilterChange(null) },
-            )
-            for (service in Service.entries) {
-                FilterPill(
-                    label = service.label,
-                    selected = tab.filter == service,
-                    onClick = { onFilterChange(service) },
-                )
-            }
-        }
-
-        if (centered) {
-            Spacer(Modifier.weight(1f))
-        } else {
-            if (loading) {
-                LinearWavyProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Transparent,
-                )
             } else {
-                Spacer(Modifier.height(4.dp))
-            }
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            ) {
                 items(filtered, key = { "${it.service.name}|${it.language}|${it.title}" }) { result ->
                     ResultRow(result = result, fontScale = fontScale, onClick = { onOpen(result) })
                 }
+            }
+        }
+
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .background(MaterialTheme.colorScheme.background),
+        ) {
+            Box(Modifier.fillMaxWidth().height(4.dp)) {
+                if (loading) {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = showFilters,
+                enter = fadeIn(tween(180)) + expandVertically(tween(220), expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom),
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterPill(
+                        label = "All",
+                        selected = tab.filter == null,
+                        onClick = { onFilterChange(null) },
+                    )
+                    for (service in Service.entries) {
+                        FilterPill(
+                            label = service.label,
+                            selected = tab.filter == service,
+                            onClick = { onFilterChange(service) },
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuButton(onMenu)
+                Surface(
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Search",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle =
+                                    MaterialTheme.typography.bodyLarge.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { focused = it.isFocused },
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                LanguageButton(code = language, onPick = onLanguageChange)
             }
         }
     }

@@ -15,6 +15,12 @@ class Store(context: Context) {
     var activeId by mutableStateOf("")
     var fontSize by mutableStateOf(prefs.getInt("font", 17))
     var searchLang by mutableStateOf(prefs.getString("search_lang", null))
+    var homeList by mutableStateOf(
+        runCatching { HomeList.valueOf(prefs.getString("home_list", null) ?: "BOOKMARKS") }
+            .getOrDefault(HomeList.BOOKMARKS),
+    )
+    var bookmarks by mutableStateOf(loadPages("bookmarks"))
+    var recents by mutableStateOf(loadPages("recents"))
     private val defaults = mutableStateMapOf<Service, String>()
 
     init {
@@ -56,6 +62,49 @@ class Store(context: Context) {
     fun updateFontSize(size: Int) {
         fontSize = size.coerceIn(13, 26)
         prefs.edit().putInt("font", fontSize).apply()
+    }
+
+    fun updateHomeList(value: HomeList) {
+        homeList = value
+        prefs.edit().putString("home_list", value.name).apply()
+    }
+
+    fun isBookmarked(target: Target): Boolean = bookmarks.any { samePage(it, target) }
+
+    fun toggleBookmark(target: Target) {
+        bookmarks =
+            if (isBookmarked(target)) {
+                bookmarks.filterNot { samePage(it, target) }
+            } else {
+                listOf(target) + bookmarks
+            }
+        persistPages("bookmarks", bookmarks)
+    }
+
+    fun recordRecent(target: Target) {
+        recents = (listOf(target) + recents.filterNot { samePage(it, target) }).take(60)
+        persistPages("recents", recents)
+    }
+
+    private fun samePage(a: Target, b: Target): Boolean =
+        a.service == b.service && a.language == b.language && a.title == b.title
+
+    private fun persistPages(key: String, pages: List<Target>) {
+        val array = JSONArray()
+        for (page in pages) array.put(page.toJson())
+        prefs.edit().putString(key, array.toString()).apply()
+    }
+
+    private fun loadPages(key: String): List<Target> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    array.optJSONObject(i)?.let(Target::fromJson)?.let(::add)
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun freshTab(

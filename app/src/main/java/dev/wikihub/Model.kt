@@ -65,6 +65,8 @@ fun systemLanguage(): String {
 
 enum class TabKind { SEARCH, PAGE }
 
+enum class HomeList { BOOKMARKS, RECENTS }
+
 data class Tab(
     val id: String,
     val kind: TabKind,
@@ -116,7 +118,27 @@ data class Tab(
     }
 }
 
-data class Target(val service: Service, val language: String?, val title: String)
+data class Target(val service: Service, val language: String?, val title: String) {
+    fun toJson(): JSONObject =
+        JSONObject().apply {
+            put("service", service.name)
+            put("language", language ?: JSONObject.NULL)
+            put("title", title)
+        }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Target? {
+            val service =
+                runCatching { Service.valueOf(obj.optString("service")) }.getOrNull() ?: return null
+            val title = obj.optString("title").takeIf { it.isNotBlank() } ?: return null
+            return Target(
+                service = service,
+                language = if (obj.isNull("language")) null else obj.optString("language"),
+                title = title,
+            )
+        }
+    }
+}
 
 object WikiUrls {
     /**
