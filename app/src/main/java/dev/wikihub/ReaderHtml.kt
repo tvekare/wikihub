@@ -137,23 +137,32 @@ p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
 video { max-width: 100%; height: auto; border-radius: 10px; background: #000; }
 video::-webkit-media-controls-fullscreen-button { display: none !important; }
-.video-shell { position: relative; display: inline-block; max-width: 100%; margin: 0.5em 0; }
-.video-shell video { display: block; }
+.video-shell {
+  position: relative; display: block; width: fit-content;
+  max-width: 100%; margin: 0.5em auto;
+}
+.video-shell video { display: block; margin: 0 auto; }
 .video-fs-btn {
   position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%;
   border: none; padding: 0; background: rgba(0, 0, 0, 0.55); color: #fff;
   display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 2;
   -webkit-tap-highlight-color: transparent;
 }
-figure, .thumb, .gallerybox { max-width: 100%; }
-figure { margin: 1em 0; }
+figure, .thumb, .thumbinner, .gallerybox { max-width: 100%; margin-left: auto; margin-right: auto; }
+figure { margin: 1em auto; }
+figure img, .thumbimage, .thumbinner img, .gallerybox img,
+.mw-parser-output .infobox img, .mw-parser-output .portable-infobox img {
+  display: block; margin-left: auto; margin-right: auto;
+}
 figure img, .thumbimage { border-radius: 10px; }
 figcaption, .thumbcaption {
   font-size: 0.84em; line-height: 1.4; color: var(--muted); padding-top: 0.35em;
 }
 .mw-parser-output .tright, .mw-parser-output .tleft,
-.mw-parser-output .thumb.tright, .mw-parser-output .thumb.tleft {
-  float: none; margin: 1em 0; max-width: 100%;
+.mw-parser-output .thumb.tright, .mw-parser-output .thumb.tleft,
+.mw-parser-output .mw-halign-left, .mw-parser-output .mw-halign-right,
+.mw-parser-output figure.mw-halign-left, .mw-parser-output figure.mw-halign-right {
+  float: none !important; margin: 1em auto !important; max-width: 100%;
 }
 
 /* Headings */
@@ -302,7 +311,7 @@ figcaption, .thumbcaption {
 .mw-parser-output .mw-references-wrap { font-size: 0.86em; color: var(--muted); }
 .mw-parser-output .mw-references-wrap a { color: var(--link); }
 .mw-parser-output .reference { font-size: 0.78em; vertical-align: super; }
-.mw-parser-output .gallery { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 1em 0; }
+.mw-parser-output .gallery { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0; margin: 1em 0; }
 .mw-parser-output .gallerybox { width: auto !important; }
 .mw-parser-output .gallerybox .thumb { margin: 0; }
 .mw-parser-output .hatnote, .mw-parser-output .dablink {
