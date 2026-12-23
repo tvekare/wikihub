@@ -395,6 +395,7 @@ private fun ReaderTab(
     var linkTarget by remember(tab.id) { mutableStateOf<Target?>(null) }
     var externalLink by remember(tab.id) { mutableStateOf<String?>(null) }
     var mediaItem by remember(tab.id) { mutableStateOf<MediaItem?>(null) }
+    var resumeVideo by remember(tab.id) { mutableStateOf<VideoResume?>(null) }
     val pageTarget = Target(tab.service, tab.language, tab.title.orEmpty())
     val bookmarked = store.isBookmarked(pageTarget)
 
@@ -452,6 +453,8 @@ private fun ReaderTab(
             onNavigate = onNavigate,
             onOpenExternal = { url -> openExternal(context, url) },
             onOpenMedia = { mediaItem = it },
+            resumeVideo = resumeVideo,
+            onResumeApplied = { resumeVideo = null },
             onLongPressLink = { url ->
                 val target = WikiUrls.parse(url, tab.service, tab.language)
                 if (target != null) {
@@ -483,7 +486,15 @@ private fun ReaderTab(
     }
 
     mediaItem?.let { item ->
-        MediaViewerDialog(item = item, onDismiss = { mediaItem = null })
+        MediaViewerDialog(
+            item = item,
+            onDismiss = { time, playing ->
+                if (item.type == "video" && item.syncInline) {
+                    resumeVideo = VideoResume(time, playing)
+                }
+                mediaItem = null
+            },
+        )
     }
 }
 

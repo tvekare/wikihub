@@ -118,7 +118,19 @@ data class Tab(
     }
 }
 
-data class MediaItem(val type: String, val url: String, val title: String)
+data class MediaItem(
+    val type: String,
+    val url: String,
+    val title: String,
+    val startTime: Double = 0.0,
+    val syncInline: Boolean = false,
+)
+
+data class VideoResume(
+    val time: Double,
+    val playing: Boolean,
+    val token: Long = System.nanoTime(),
+)
 
 data class Target(val service: Service, val language: String?, val title: String) {
     fun toJson(): JSONObject =

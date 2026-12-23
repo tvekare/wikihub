@@ -67,16 +67,28 @@ private const val VIDEO_SOURCE_JS =
     var wb = parseInt(b.getAttribute('data-width') || '0', 10);
     return Math.abs(wa - 720) - Math.abs(wb - 720);
   });
-  if (candidates.length) return candidates[0].src;
-  var cur = v.currentSrc || v.src || '';
-  return usable(cur) ? cur : '';
+  var url = candidates.length ? candidates[0].src : '';
+  if (!url) {
+    var cur = v.currentSrc || v.src || '';
+    url = usable(cur) ? cur : '';
+  }
+  if (!url) return '';
+  try { v.pause(); } catch (e) {}
+  window.__wikihubLastVideo = v;
+  return JSON.stringify({ url: url, time: v.currentTime || 0 });
 })()
     """
 
 class MediaBridge(private val view: WikiWebView) {
     @JavascriptInterface
-    fun open(type: String, url: String, title: String) {
-        view.post { view.onMedia?.invoke(type, url, title) }
+    fun open(
+        type: String,
+        url: String,
+        title: String,
+        time: Double,
+        syncInline: Boolean,
+    ) {
+        view.post { view.onMedia?.invoke(type, url, title, time, syncInline) }
     }
 }
 
@@ -84,7 +96,7 @@ class WikiWebView(context: Context) : WebView(context) {
     var onNavigate: ((String) -> Boolean)? = null
     var onLinkLongPress: ((String) -> Unit)? = null
     var onRendered: (() -> Unit)? = null
-    var onMedia: ((String, String, String) -> Unit)? = null
+    var onMedia: ((String, String, String, Double, Boolean) -> Unit)? = null
     var loadedKey: String? = null
 
     private fun linkAtPress(): String? {
@@ -135,6 +147,8 @@ fun ReaderScreen(
     onOpenExternal: (String) -> Unit,
     onLongPressLink: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
+    resumeVideo: VideoResume? = null,
+    onResumeApplied: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val title = tab.title.orEmpty()
@@ -154,6 +168,33 @@ fun ReaderScreen(
         )
     var state by remember(tab.id, service, language, title) { mutableStateOf<PageState>(PageState.Loading) }
     var rendered by remember(tab.id, service, language, title) { mutableStateOf(false) }
+    var readerWebView by remember { mutableStateOf<WikiWebView?>(null) }
+
+    LaunchedEffect(resumeVideo) {
+        val resume = resumeVideo ?: return@LaunchedEffect
+        val webView = readerWebView
+        if (webView != null) {
+            val time = resume.time.coerceAtLeast(0.0)
+            val play = resume.playing
+            webView.evaluateJavascript(
+                """
+(function () {
+  var v = window.__wikihubLastVideo || document.querySelector('.mw-parser-output video');
+  if (!v) return;
+  try { v.currentTime = $time; } catch (e) {}
+  if (${if (play) "true" else "false"}) {
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+  } else {
+    try { v.pause(); } catch (e) {}
+  }
+})()
+                """.trimIndent(),
+                null,
+            )
+        }
+        onResumeApplied()
+    }
 
     LaunchedEffect(tab.id, service, language, title) {
         state = PageState.Loading
@@ -208,12 +249,16 @@ fun ReaderScreen(
                                     callback: CustomViewCallback?,
                                 ) {
                                     sheetView.evaluateJavascript(VIDEO_SOURCE_JS) { raw ->
-                                        val url =
+                                        val json =
                                             runCatching {
                                                 org.json.JSONTokener(raw).nextValue() as? String
                                             }.getOrNull()
-                                        if (!url.isNullOrBlank()) {
-                                            sheetView.onMedia?.invoke("video", url, "")
+                                        val info =
+                                            runCatching { org.json.JSONObject(json.orEmpty()) }.getOrNull()
+                                        val url = info?.optString("url").orEmpty()
+                                        val time = info?.optDouble("time", 0.0) ?: 0.0
+                                        if (url.isNotBlank()) {
+                                            sheetView.onMedia?.invoke("video", url, "", time, true)
                                         }
                                     }
                                     view?.post { callback?.onCustomViewHidden() }
@@ -238,10 +283,13 @@ fun ReaderScreen(
                     }
                 },
                 update = { webView ->
+                    readerWebView = webView
                     webView.setBackgroundColor(colors.background.toArgb())
                     webView.settings.textZoom = (fontSize * 100f / 16f).roundToInt()
                     webView.onLinkLongPress = onLongPressLink
-                    webView.onMedia = { type, url, title -> onOpenMedia(MediaItem(type, url, title)) }
+                    webView.onMedia = { type, url, title, time, syncInline ->
+                        onOpenMedia(MediaItem(type, url, title, time, syncInline))
+                    }
                     webView.onRendered = { rendered = true }
                     webView.onNavigate = { url ->
                         val target = WikiUrls.parse(url, service, language)

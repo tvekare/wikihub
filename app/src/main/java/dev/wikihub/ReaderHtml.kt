@@ -437,7 +437,16 @@ $body
       e.stopPropagation();
       var url = pickVideoSource(video);
       if (url && window.WikiHubMedia) {
-        window.WikiHubMedia.open('video', url, video.getAttribute('data-mwtitle') || '');
+        var time = video.currentTime || 0;
+        try { video.pause(); } catch (err) {}
+        window.__wikihubLastVideo = video;
+        window.WikiHubMedia.open(
+          'video',
+          url,
+          video.getAttribute('data-mwtitle') || '',
+          time,
+          true
+        );
       }
     });
     shell.appendChild(btn);
@@ -465,7 +474,9 @@ $body
         window.WikiHubMedia.open(
           media.getAttribute('data-media-type') || 'image',
           murl,
-          media.getAttribute('data-media-title') || ''
+          media.getAttribute('data-media-title') || '',
+          0,
+          false
         );
       }
       return;
@@ -480,7 +491,7 @@ $body
         if (full && window.WikiHubMedia) {
           e.preventDefault();
           e.stopPropagation();
-          window.WikiHubMedia.open('image', full, img.getAttribute('alt') || '');
+          window.WikiHubMedia.open('image', full, img.getAttribute('alt') || '', 0, false);
         }
       }
       return;

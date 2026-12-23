@@ -15,6 +15,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.util.Locale
 
 private fun attr(value: String): String =
     value
@@ -33,10 +40,33 @@ private fun attr(value: String): String =
 @Composable
 fun MediaViewerDialog(
     item: MediaItem,
-    onDismiss: () -> Unit,
+    onDismiss: (Double, Boolean) -> Unit,
 ) {
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    val finish: () -> Unit = {
+        if (!closing) {
+            closing = true
+            val view = webViewRef
+            if (item.type == "video" && item.syncInline && view != null) {
+                view.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(!v)return '';return JSON.stringify({t:v.currentTime||0,p:!!v.paused});})()",
+                ) { raw ->
+                    val json =
+                        runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+                    val info = runCatching { JSONObject(json.orEmpty()) }.getOrNull()
+                    val time = info?.optDouble("t", 0.0) ?: 0.0
+                    val playing = !(info?.optBoolean("p", true) ?: true)
+                    onDismiss(time, playing)
+                }
+            } else {
+                onDismiss(0.0, false)
+            }
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = finish,
         properties =
             DialogProperties(
                 usePlatformDefaultWidth = false,
@@ -49,7 +79,10 @@ fun MediaViewerDialog(
                 "audio" -> """<audio src="${attr(item.url)}" controls autoplay></audio>"""
                 else -> """<img src="${attr(item.url)}" alt="${attr(item.title)}">"""
             }
-        BackHandler(onBack = onDismiss)
+        val startTime =
+            if (item.startTime.isFinite()) item.startTime.coerceAtLeast(0.0) else 0.0
+        val startText = String.format(Locale.US, "%.3f", startTime)
+        BackHandler(onBack = finish)
         val html =
             """
 <!DOCTYPE html>
@@ -83,6 +116,17 @@ $body
   window.addEventListener('resize', fit);
   window.addEventListener('orientationchange', function () { setTimeout(fit, 100); });
   fit();
+  var startTime = $startText;
+  if (startTime > 0) {
+    var v = document.querySelector('video');
+    if (v) {
+      var seek = function () {
+        try { v.currentTime = startTime; } catch (e) {}
+      };
+      if (v.readyState >= 1) seek();
+      else v.addEventListener('loadedmetadata', seek, { once: true });
+    }
+  }
 })();
 </script>
 </body></html>
@@ -104,6 +148,7 @@ $body
                     }
                 },
                 update = { webView ->
+                    webViewRef = webView
                     val key = item.type + "|" + item.url
                     if (webView.tag != key) {
                         webView.tag = key
@@ -118,7 +163,7 @@ $body
                 },
             )
             IconButton(
-                onClick = onDismiss,
+                onClick = finish,
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
