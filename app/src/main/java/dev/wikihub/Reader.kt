@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -37,6 +38,40 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+private const val VIDEO_SOURCE_JS =
+    """
+(function () {
+  var fe = document.fullscreenElement || document.webkitCurrentFullScreenElement;
+  var v = fe && fe.tagName === 'VIDEO' ? fe : (fe ? fe.querySelector('video') : null);
+  if (!v) {
+    var all = document.querySelectorAll('video');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].webkitDisplayingFullscreen) { v = all[i]; break; }
+    }
+  }
+  if (!v) v = document.querySelector('video');
+  if (!v) return '';
+  function usable(u) {
+    return !!u && u.indexOf('blob:') !== 0 && !/\.(mpd|m3u8)(\?|$)/i.test(u);
+  }
+  var sources = Array.prototype.slice.call(v.querySelectorAll('source'));
+  var candidates = sources.filter(function (s) {
+    return usable(s.src) && /video\/(webm|mp4|quicktime)/i.test(s.type || '');
+  });
+  if (!candidates.length) {
+    candidates = sources.filter(function (s) { return usable(s.src); });
+  }
+  candidates.sort(function (a, b) {
+    var wa = parseInt(a.getAttribute('data-width') || '0', 10);
+    var wb = parseInt(b.getAttribute('data-width') || '0', 10);
+    return Math.abs(wa - 720) - Math.abs(wb - 720);
+  });
+  if (candidates.length) return candidates[0].src;
+  var cur = v.currentSrc || v.src || '';
+  return usable(cur) ? cur : '';
+})()
+    """
 
 class MediaBridge(private val view: WikiWebView) {
     @JavascriptInterface
@@ -165,6 +200,27 @@ fun ReaderScreen(
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         attachLongPress()
                         addJavascriptInterface(MediaBridge(this), "WikiHubMedia")
+                        val sheetView = this
+                        webChromeClient =
+                            object : WebChromeClient() {
+                                override fun onShowCustomView(
+                                    view: View?,
+                                    callback: CustomViewCallback?,
+                                ) {
+                                    sheetView.evaluateJavascript(VIDEO_SOURCE_JS) { raw ->
+                                        val url =
+                                            runCatching {
+                                                org.json.JSONTokener(raw).nextValue() as? String
+                                            }.getOrNull()
+                                        if (!url.isNullOrBlank()) {
+                                            sheetView.onMedia?.invoke("video", url, "")
+                                        }
+                                    }
+                                    callback?.onCustomViewHidden()
+                                }
+
+                                override fun onHideCustomView() {}
+                            }
                         webViewClient =
                             object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(

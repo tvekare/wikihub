@@ -135,6 +135,7 @@ a { color: var(--link); text-decoration: none; }
 a:active { opacity: 0.55; }
 p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
+video { max-width: 100%; height: auto; border-radius: 10px; background: #000; }
 figure, .thumb, .gallerybox { max-width: 100%; }
 figure { margin: 1em 0; }
 figure img, .thumbimage { border-radius: 10px; }
@@ -430,16 +431,6 @@ $body
         }
       }
       return;
-    }
-    var video = target.closest('video');
-    if (video) {
-      var vsrc = video.currentSrc || video.getAttribute('src') ||
-        (video.querySelector('source') ? video.querySelector('source').src : '');
-      if (vsrc && window.WikiHubMedia) {
-        e.preventDefault();
-        e.stopPropagation();
-        window.WikiHubMedia.open('video', vsrc, '');
-      }
     }
   }, true);
 })();
