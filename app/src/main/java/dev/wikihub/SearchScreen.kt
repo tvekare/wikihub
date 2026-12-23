@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private const val INITIAL_RESULTS_PER_SOURCE = 8
+private const val FILTER_FILL_RESULTS = 20
 
 private data class CachedSearch(
     val byService: Map<Service, List<Wiki.Result>>,
@@ -199,6 +200,22 @@ fun SearchScreen(
 
     LaunchedEffect(tab.id, query, tab.filter) {
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
+    }
+
+    // When a source is selected right after a search, top it up to a full page
+    // so the filtered view isn't left with only the few streamed results.
+    LaunchedEffect(tab.filter, loading, loadingMore, query, language, filtered.size) {
+        val filter = tab.filter ?: return@LaunchedEffect
+        if (
+            query.isNotBlank() &&
+                !loading &&
+                !loadingMore &&
+                filtered.size < FILTER_FILL_RESULTS &&
+                cursors[filter] != null
+        ) {
+            loadingMore = true
+            request += 1
+        }
     }
 
     LaunchedEffect(listState, hasMore, loading, loadingMore, query, filtered.size) {
