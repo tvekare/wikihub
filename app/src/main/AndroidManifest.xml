@@ -24,6 +24,7 @@
 
         <activity
             android:name=".ProcessText"
+            android:enabled="false"
             android:exported="true"
             android:label="WikiHub"
             android:theme="@android:style/Theme.NoDisplay">

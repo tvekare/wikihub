@@ -1,6 +1,8 @@
 package dev.wikihub
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -9,12 +11,14 @@ import org.json.JSONArray
 import java.util.UUID
 
 class Store(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("wikihub", Context.MODE_PRIVATE)
 
     var tabs by mutableStateOf<List<Tab>>(emptyList())
     var activeId by mutableStateOf("")
     var fontSize by mutableStateOf(prefs.getInt("font", 17))
     var searchLang by mutableStateOf(prefs.getString("search_lang", null))
+    var selectionAction by mutableStateOf(prefs.getBoolean("selection_action", false))
     var homeList by mutableStateOf(
         runCatching { HomeList.valueOf(prefs.getString("home_list", null) ?: "BOOKMARKS") }
             .getOrDefault(HomeList.BOOKMARKS),
@@ -36,7 +40,30 @@ class Store(context: Context) {
         activeId =
             prefs.getString("active", null)?.takeIf { id -> tabs.any { it.id == id } }
                 ?: tabs.first().id
+        applySelectionAction()
         save()
+    }
+
+    fun updateSelectionAction(enabled: Boolean) {
+        selectionAction = enabled
+        prefs.edit().putBoolean("selection_action", enabled).apply()
+        applySelectionAction()
+    }
+
+    private fun applySelectionAction() {
+        val state =
+            if (selectionAction) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+        runCatching {
+            appContext.packageManager.setComponentEnabledSetting(
+                ComponentName(appContext, ProcessText::class.java),
+                state,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
     }
 
     fun defaultLang(service: Service): String =

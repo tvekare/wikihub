@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -188,6 +189,21 @@ fun SettingsDialog(
                         checked = store.homeList == HomeList.RECENTS,
                         onCheckedChange = { store.updateHomeList(HomeList.RECENTS) },
                     ) { Text("Recents") }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Selection menu",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(
+                        checked = store.selectionAction,
+                        onCheckedChange = { store.updateSelectionAction(it) },
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 for (service in listOf(Service.WIKIPEDIA, Service.WIKTIONARY, Service.WIKISOURCE)) {
