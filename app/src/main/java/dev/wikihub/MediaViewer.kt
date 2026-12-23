@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -44,9 +43,6 @@ fun MediaViewerDialog(
                 decorFitsSystemWindows = false,
             ),
     ) {
-        val configuration = LocalConfiguration.current
-        val width = configuration.screenWidthDp
-        val height = configuration.screenHeightDp
         val body =
             when (item.type) {
                 "video" -> """<video src="${attr(item.url)}" controls controlsList="nofullscreen" autoplay playsinline></video>"""
@@ -61,20 +57,34 @@ fun MediaViewerDialog(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
 <style>
-html, body {
-  margin: 0; padding: 0; background: #000; overflow: hidden;
-  width: ${width}px; height: ${height}px;
-}
+html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
 body { display: flex; align-items: center; justify-content: center; }
-img {
-  display: block; width: auto; height: auto; object-fit: contain;
-  max-width: ${width}px; max-height: ${height}px;
-}
-video { width: ${width}px; height: ${height}px; object-fit: contain; background: #000; }
-audio { width: ${(width - 48).coerceAtLeast(200)}px; }
+img { display: block; width: auto; height: auto; object-fit: contain; }
+video { object-fit: contain; background: #000; }
 </style>
 </head><body>
 $body
+<script>
+(function () {
+  function fit() {
+    var w = window.innerWidth || document.documentElement.clientWidth;
+    var h = window.innerHeight || document.documentElement.clientHeight;
+    document.documentElement.style.width = w + 'px';
+    document.documentElement.style.height = h + 'px';
+    document.body.style.width = w + 'px';
+    document.body.style.height = h + 'px';
+    var img = document.querySelector('img');
+    if (img) { img.style.maxWidth = w + 'px'; img.style.maxHeight = h + 'px'; }
+    var video = document.querySelector('video');
+    if (video) { video.style.width = w + 'px'; video.style.height = h + 'px'; }
+    var audio = document.querySelector('audio');
+    if (audio) { audio.style.width = Math.max(200, w - 48) + 'px'; }
+  }
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 100); });
+  fit();
+})();
+</script>
 </body></html>
             """.trimIndent()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
