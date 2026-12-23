@@ -187,12 +187,14 @@ figcaption, .thumbcaption {
 
 /* Tables, styled as native cards */
 .mw-parser-output .table-wrap {
+  width: 100% !important; max-width: 100% !important; box-sizing: border-box;
   margin: 1.2em 0; border-radius: 14px; border: 1px solid var(--border);
   background: var(--surface); overflow-x: auto; overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
 }
 .mw-parser-output .table-wrap table {
-  margin: 0; width: 100% !important; min-width: 100% !important; max-width: none;
+  margin: 0; width: 100% !important; min-width: 100% !important; max-width: none !important;
+  display: table !important; float: none !important;
   border-collapse: collapse; border-spacing: 0;
   background: transparent !important; font-size: 0.9em;
 }
@@ -228,14 +230,16 @@ figcaption, .thumbcaption {
 /* Infoboxes, styled as native cards */
 .mw-parser-output .infobox, .mw-parser-output .infobox_v2,
 .mw-parser-output .infobox_v3, .mw-parser-output .portable-infobox {
-  float: none !important; width: auto !important; max-width: 100% !important;
+  float: none !important; width: 100% !important; max-width: 100% !important;
   margin: 1.3em 0; font-size: 0.9em; background: var(--surface) !important;
   border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
   overflow: hidden; color: var(--fg);
 }
 .mw-parser-output .infobox table, .mw-parser-output .infobox_v2 table,
 .mw-parser-output .infobox_v3 table, .mw-parser-output .portable-infobox table {
-  width: 100%; border-collapse: collapse; background: transparent !important;
+  width: 100% !important; min-width: 100% !important; max-width: none !important;
+  display: table !important; float: none !important;
+  border-collapse: collapse; background: transparent !important;
 }
 .mw-parser-output .infobox td, .mw-parser-output .infobox th,
 .mw-parser-output .portable-infobox td, .mw-parser-output .portable-infobox th {
