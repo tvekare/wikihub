@@ -404,17 +404,19 @@ $body
       return !!u && u.indexOf('blob:') !== 0 && !/\.(mpd|m3u8)(\?|$)/i.test(u);
     }
     var sources = Array.prototype.slice.call(v.querySelectorAll('source'));
-    var candidates = sources.filter(function (s) {
-      return usable(s.src) && /video\/(webm|mp4|quicktime)/i.test(s.type || '');
-    });
+    function score(s) {
+      var type = s.type || '';
+      var src = s.src || '';
+      var supported = /video\/(webm|mp4)/i.test(type) || /\.(webm|mp4)(\?|$)/i.test(src);
+      if (!supported) return 1e9;
+      var w = parseInt(s.getAttribute('data-width') || '0', 10);
+      return Math.abs(w - 720);
+    }
+    var candidates = sources.filter(function (s) { return usable(s.src) && score(s) < 1e9; });
     if (!candidates.length) {
       candidates = sources.filter(function (s) { return usable(s.src); });
     }
-    candidates.sort(function (a, b) {
-      var wa = parseInt(a.getAttribute('data-width') || '0', 10);
-      var wb = parseInt(b.getAttribute('data-width') || '0', 10);
-      return Math.abs(wa - 720) - Math.abs(wb - 720);
-    });
+    candidates.sort(function (a, b) { return score(a) - score(b); });
     if (candidates.length) return candidates[0].src;
     var cur = v.currentSrc || v.src || '';
     return usable(cur) ? cur : '';
@@ -435,19 +437,36 @@ $body
     btn.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
-      var url = pickVideoSource(video);
-      if (url && window.WikiHubMedia) {
-        var time = video.currentTime || 0;
-        try { video.pause(); } catch (err) {}
-        window.__wikihubLastVideo = video;
-        window.WikiHubMedia.open(
-          'video',
-          url,
-          video.getAttribute('data-mwtitle') || '',
-          time,
-          true
-        );
+      function fallback() {
+        var url = pickVideoSource(video);
+        if (url && window.WikiHubMedia) {
+          var time = video.currentTime || 0;
+          try { video.pause(); } catch (err) {}
+          window.__wikihubLastVideo = video;
+          window.WikiHubMedia.open(
+            'video',
+            url,
+            video.getAttribute('data-mwtitle') || '',
+            time,
+            true
+          );
+        }
       }
+      var started = false;
+      try {
+        if (video.requestFullscreen) {
+          started = true;
+          var p = video.requestFullscreen();
+          if (p && p.catch) p.catch(fallback);
+        } else if (video.webkitEnterFullscreen) {
+          started = true;
+          video.webkitEnterFullscreen();
+        } else if (video.webkitRequestFullscreen) {
+          started = true;
+          video.webkitRequestFullscreen();
+        }
+      } catch (err) {}
+      if (!started) fallback();
     });
     shell.appendChild(btn);
   });

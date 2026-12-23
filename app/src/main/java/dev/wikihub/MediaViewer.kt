@@ -1,8 +1,12 @@
 package dev.wikihub
 
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -37,6 +41,59 @@ private fun attr(value: String): String =
         .replace("\"", "&quot;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
+
+@Composable
+fun FullscreenVideoView(
+    view: View,
+    onExit: () -> Unit,
+) {
+    BackHandler(onBack = onExit)
+    Dialog(
+        onDismissRequest = onExit,
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        DisposableEffect(view) {
+            onDispose { (view.parent as? ViewGroup)?.removeView(view) }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    FrameLayout(context).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        addView(
+                            view,
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                            ),
+                        )
+                    }
+                },
+            )
+            IconButton(
+                onClick = onExit,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+            ) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Exit fullscreen",
+                    tint = Color.White,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun MediaViewerDialog(

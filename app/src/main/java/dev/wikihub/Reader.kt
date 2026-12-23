@@ -56,17 +56,19 @@ private const val VIDEO_SOURCE_JS =
     return !!u && u.indexOf('blob:') !== 0 && !/\.(mpd|m3u8)(\?|$)/i.test(u);
   }
   var sources = Array.prototype.slice.call(v.querySelectorAll('source'));
-  var candidates = sources.filter(function (s) {
-    return usable(s.src) && /video\/(webm|mp4|quicktime)/i.test(s.type || '');
-  });
+  function score(s) {
+    var type = s.type || '';
+    var src = s.src || '';
+    var supported = /video\/(webm|mp4)/i.test(type) || /\.(webm|mp4)(\?|$)/i.test(src);
+    if (!supported) return 1e9;
+    var w = parseInt(s.getAttribute('data-width') || '0', 10);
+    return Math.abs(w - 720);
+  }
+  var candidates = sources.filter(function (s) { return usable(s.src) && score(s) < 1e9; });
   if (!candidates.length) {
     candidates = sources.filter(function (s) { return usable(s.src); });
   }
-  candidates.sort(function (a, b) {
-    var wa = parseInt(a.getAttribute('data-width') || '0', 10);
-    var wb = parseInt(b.getAttribute('data-width') || '0', 10);
-    return Math.abs(wa - 720) - Math.abs(wb - 720);
-  });
+  candidates.sort(function (a, b) { return score(a) - score(b); });
   var url = candidates.length ? candidates[0].src : '';
   if (!url) {
     var cur = v.currentSrc || v.src || '';
@@ -97,6 +99,8 @@ class WikiWebView(context: Context) : WebView(context) {
     var onLinkLongPress: ((String) -> Unit)? = null
     var onRendered: (() -> Unit)? = null
     var onMedia: ((String, String, String, Double, Boolean) -> Unit)? = null
+    var onShowFullscreen: ((View, WebChromeClient.CustomViewCallback) -> Unit)? = null
+    var onHideFullscreen: (() -> Unit)? = null
     var loadedKey: String? = null
 
     private fun linkAtPress(): String? {
@@ -169,6 +173,9 @@ fun ReaderScreen(
     var state by remember(tab.id, service, language, title) { mutableStateOf<PageState>(PageState.Loading) }
     var rendered by remember(tab.id, service, language, title) { mutableStateOf(false) }
     var readerWebView by remember { mutableStateOf<WikiWebView?>(null) }
+    var fullscreenView by remember { mutableStateOf<View?>(null) }
+    var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var scrollBeforeFullscreen by remember { mutableStateOf(0) }
 
     LaunchedEffect(resumeVideo) {
         val resume = resumeVideo ?: return@LaunchedEffect
@@ -181,12 +188,32 @@ fun ReaderScreen(
 (function () {
   var v = window.__wikihubLastVideo || document.querySelector('.mw-parser-output video');
   if (!v) return;
-  try { v.currentTime = $time; } catch (e) {}
-  if (${if (play) "true" else "false"}) {
-    var p = v.play();
-    if (p && p.catch) p.catch(function () {});
-  } else {
-    try { v.pause(); } catch (e) {}
+  var target = $time;
+  var done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    if (${if (play) "true" else "false"}) {
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+    } else {
+      try { v.pause(); } catch (e) {}
+    }
+  }
+  function applyTime() {
+    try { v.currentTime = target; } catch (e) {}
+    if (v.seeking) {
+      v.addEventListener('seeked', finish, { once: true });
+      setTimeout(finish, 400);
+    } else {
+      finish();
+    }
+  }
+  try {
+    if (v.readyState >= 1) applyTime();
+    else v.addEventListener('loadedmetadata', applyTime, { once: true });
+  } catch (e) {
+    finish();
   }
 })()
                 """.trimIndent(),
@@ -248,23 +275,16 @@ fun ReaderScreen(
                                     view: View?,
                                     callback: CustomViewCallback?,
                                 ) {
-                                    sheetView.evaluateJavascript(VIDEO_SOURCE_JS) { raw ->
-                                        val json =
-                                            runCatching {
-                                                org.json.JSONTokener(raw).nextValue() as? String
-                                            }.getOrNull()
-                                        val info =
-                                            runCatching { org.json.JSONObject(json.orEmpty()) }.getOrNull()
-                                        val url = info?.optString("url").orEmpty()
-                                        val time = info?.optDouble("time", 0.0) ?: 0.0
-                                        if (url.isNotBlank()) {
-                                            sheetView.onMedia?.invoke("video", url, "", time, true)
-                                        }
+                                    if (view != null && callback != null) {
+                                        sheetView.onShowFullscreen?.invoke(view, callback)
+                                    } else {
+                                        callback?.onCustomViewHidden()
                                     }
-                                    view?.post { callback?.onCustomViewHidden() }
                                 }
 
-                                override fun onHideCustomView() {}
+                                override fun onHideCustomView() {
+                                    sheetView.onHideFullscreen?.invoke()
+                                }
                             }
                         webViewClient =
                             object : WebViewClient() {
@@ -289,6 +309,16 @@ fun ReaderScreen(
                     webView.onLinkLongPress = onLongPressLink
                     webView.onMedia = { type, url, title, time, syncInline ->
                         onOpenMedia(MediaItem(type, url, title, time, syncInline))
+                    }
+                    webView.onShowFullscreen = { view, callback ->
+                        scrollBeforeFullscreen = webView.scrollY
+                        fullscreenView = view
+                        fullscreenCallback = callback
+                    }
+                    webView.onHideFullscreen = {
+                        fullscreenView = null
+                        fullscreenCallback = null
+                        webView.postDelayed({ webView.scrollTo(0, scrollBeforeFullscreen) }, 200)
                     }
                     webView.onRendered = { rendered = true }
                     webView.onNavigate = { url ->
@@ -347,5 +377,19 @@ fun ReaderScreen(
                 )
             }
         }
+    }
+
+    val customView = fullscreenView
+    if (customView != null) {
+        FullscreenVideoView(
+            view = customView,
+            onExit = {
+                val callback = fullscreenCallback
+                fullscreenView = null
+                fullscreenCallback = null
+                callback?.onCustomViewHidden()
+                readerWebView?.postDelayed({ readerWebView?.scrollTo(0, scrollBeforeFullscreen) }, 200)
+            },
+        )
     }
 }
