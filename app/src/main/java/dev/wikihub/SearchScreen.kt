@@ -108,8 +108,10 @@ fun SearchScreen(
     val filtered = remember(results, tab.filter) {
         if (tab.filter == null) results else results.filter { it.service == tab.filter }
     }
+    val centered = query.isBlank()
 
     Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.weight(if (centered) 1f else 0.0001f))
         Row(
             modifier =
                 Modifier
@@ -196,22 +198,26 @@ fun SearchScreen(
             }
         }
 
-        if (loading) {
-            LinearWavyProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.Transparent,
-            )
+        if (centered) {
+            Spacer(Modifier.weight(1f))
         } else {
-            Spacer(Modifier.height(4.dp))
-        }
+            if (loading) {
+                LinearWavyProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.Transparent,
+                )
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-        ) {
-            items(filtered, key = { "${it.service.name}|${it.language}|${it.title}" }) { result ->
-                ResultRow(result = result, fontScale = fontScale, onClick = { onOpen(result) })
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+            ) {
+                items(filtered, key = { "${it.service.name}|${it.language}|${it.title}" }) { result ->
+                    ResultRow(result = result, fontScale = fontScale, onClick = { onOpen(result) })
+                }
             }
         }
     }

@@ -9,12 +9,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,22 +39,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +58,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class Incoming(val service: Service, val text: String, val token: Long = System.nanoTime())
@@ -201,11 +204,10 @@ private fun App(
     }
 
     val active = store.tabs.firstOrNull { it.id == store.activeId } ?: store.tabs.first()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
+    var drawerOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    val openDrawer = { scope.launch { drawerState.open() }; Unit }
-    val closeDrawer = { scope.launch { drawerState.close() }; Unit }
+    val openDrawer = { drawerOpen = true }
+    val closeDrawer = { drawerOpen = false }
 
     val openPageTab: (Target) -> Unit = { target ->
         tabHistory.add(store.activeId)
@@ -232,13 +234,60 @@ private fun App(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = false,
-        drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier.width(304.dp),
-                windowInsets = WindowInsets(0),
+    Box(Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            when (active.kind) {
+                TabKind.SEARCH ->
+                    SearchTab(
+                        store = store,
+                        tab = active,
+                        onMenu = openDrawer,
+                        onOpenPage = openPageTab,
+                    )
+                TabKind.PAGE ->
+                    ReaderTab(
+                        store = store,
+                        tab = active,
+                        onMenu = openDrawer,
+                        onNavigate = { target -> navigateTab(active, target) },
+                        onLanguageChange = { lang -> changeLanguage(active, lang) },
+                        onNewTab = openPageTab,
+                    )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                        ) { closeDrawer() },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = slideInHorizontally(tween(220), initialOffsetX = { -it }),
+            exit = slideOutHorizontally(tween(180), targetOffsetX = { -it }),
+            modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxHeight().width(304.dp),
+                shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 DrawerContent(
                     store = store,
@@ -266,38 +315,14 @@ private fun App(
                     },
                 )
             }
-        },
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            when (active.kind) {
-                TabKind.SEARCH ->
-                    SearchTab(
-                        store = store,
-                        tab = active,
-                        onMenu = openDrawer,
-                        onOpenPage = openPageTab,
-                    )
-                TabKind.PAGE ->
-                    ReaderTab(
-                        store = store,
-                        tab = active,
-                        onMenu = openDrawer,
-                        onNavigate = { target -> navigateTab(active, target) },
-                        onLanguageChange = { lang -> changeLanguage(active, lang) },
-                        onNewTab = openPageTab,
-                    )
-            }
         }
     }
 
     val canGoBack =
         pageHistory[active.id].orEmpty().isNotEmpty() ||
             tabHistory.any { id -> store.tabs.any { it.id == id } }
-    BackHandler(enabled = drawerState.isOpen || canGoBack) {
-        if (drawerState.isOpen) {
+    BackHandler(enabled = drawerOpen || canGoBack) {
+        if (drawerOpen) {
             closeDrawer()
         } else {
             val stack = pageHistory[active.id].orEmpty()
