@@ -216,7 +216,7 @@ fun ReaderScreen(
                                             sheetView.onMedia?.invoke("video", url, "")
                                         }
                                     }
-                                    callback?.onCustomViewHidden()
+                                    view?.post { callback?.onCustomViewHidden() }
                                 }
 
                                 override fun onHideCustomView() {}

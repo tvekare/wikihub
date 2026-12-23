@@ -3,6 +3,7 @@ package dev.wikihub
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,10 +49,11 @@ fun MediaViewerDialog(
         val height = configuration.screenHeightDp
         val body =
             when (item.type) {
-                "video" -> """<video src="${attr(item.url)}" controls autoplay playsinline></video>"""
+                "video" -> """<video src="${attr(item.url)}" controls controlsList="nofullscreen" autoplay playsinline></video>"""
                 "audio" -> """<audio src="${attr(item.url)}" controls autoplay></audio>"""
                 else -> """<img src="${attr(item.url)}" alt="${attr(item.title)}">"""
             }
+        BackHandler(onBack = onDismiss)
         val html =
             """
 <!DOCTYPE html>

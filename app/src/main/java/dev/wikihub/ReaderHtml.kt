@@ -136,6 +136,15 @@ a:active { opacity: 0.55; }
 p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
 video { max-width: 100%; height: auto; border-radius: 10px; background: #000; }
+video::-webkit-media-controls-fullscreen-button { display: none !important; }
+.video-shell { position: relative; display: inline-block; max-width: 100%; margin: 0.5em 0; }
+.video-shell video { display: block; }
+.video-fs-btn {
+  position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%;
+  border: none; padding: 0; background: rgba(0, 0, 0, 0.55); color: #fff;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 2;
+  -webkit-tap-highlight-color: transparent;
+}
 figure, .thumb, .gallerybox { max-width: 100%; }
 figure { margin: 1em 0; }
 figure img, .thumbimage { border-radius: 10px; }
@@ -388,6 +397,50 @@ $body
     if (img.getAttribute('src') && img.getAttribute('src').indexOf('//') === 0) {
       img.setAttribute('src', 'https:' + img.getAttribute('src'));
     }
+  });
+
+  function pickVideoSource(v) {
+    function usable(u) {
+      return !!u && u.indexOf('blob:') !== 0 && !/\.(mpd|m3u8)(\?|$)/i.test(u);
+    }
+    var sources = Array.prototype.slice.call(v.querySelectorAll('source'));
+    var candidates = sources.filter(function (s) {
+      return usable(s.src) && /video\/(webm|mp4|quicktime)/i.test(s.type || '');
+    });
+    if (!candidates.length) {
+      candidates = sources.filter(function (s) { return usable(s.src); });
+    }
+    candidates.sort(function (a, b) {
+      var wa = parseInt(a.getAttribute('data-width') || '0', 10);
+      var wb = parseInt(b.getAttribute('data-width') || '0', 10);
+      return Math.abs(wa - 720) - Math.abs(wb - 720);
+    });
+    if (candidates.length) return candidates[0].src;
+    var cur = v.currentSrc || v.src || '';
+    return usable(cur) ? cur : '';
+  }
+
+  document.querySelectorAll('.mw-parser-output video').forEach(function (video) {
+    video.setAttribute('controlsList', 'nofullscreen');
+    if (video.parentElement && video.parentElement.classList.contains('video-shell')) return;
+    var shell = document.createElement('div');
+    shell.className = 'video-shell';
+    video.parentNode.insertBefore(shell, video);
+    shell.appendChild(video);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'video-fs-btn';
+    btn.setAttribute('aria-label', 'Fullscreen');
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var url = pickVideoSource(video);
+      if (url && window.WikiHubMedia) {
+        window.WikiHubMedia.open('video', url, video.getAttribute('data-mwtitle') || '');
+      }
+    });
+    shell.appendChild(btn);
   });
 
   function fullUrl(src) {
