@@ -497,18 +497,6 @@ private fun DrawerContent(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp),
         )
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onNew)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("New tab", style = MaterialTheme.typography.bodyLarge)
-        }
         Column(
             modifier =
                 Modifier
@@ -568,6 +556,18 @@ private fun DrawerContent(
                     }
                 }
             }
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onNew)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("New tab", style = MaterialTheme.typography.bodyLarge)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
