@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
@@ -48,6 +49,8 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -174,10 +177,14 @@ private fun App(
     onIncomingDone: () -> Unit,
 ) {
     val context = LocalContext.current
+    val pageHistory = remember { mutableStateMapOf<String, List<Target>>() }
+    val tabHistory = remember { mutableStateListOf<String>() }
+
     LaunchedEffect(incoming) {
         val inc = incoming ?: return@LaunchedEffect
         val language = if (inc.service.hasLanguages) store.defaultLang(inc.service) else null
         val resolved = withContext(Dispatchers.IO) { Wiki.resolve(inc.service, language, inc.text) }
+        tabHistory.add(store.activeId)
         if (resolved != null) {
             store.add(store.freshTab(TabKind.PAGE, inc.service, language, resolved))
         } else {
@@ -200,6 +207,31 @@ private fun App(
     val openDrawer = { scope.launch { drawerState.open() }; Unit }
     val closeDrawer = { scope.launch { drawerState.close() }; Unit }
 
+    val openPageTab: (Target) -> Unit = { target ->
+        tabHistory.add(store.activeId)
+        store.add(store.freshTab(TabKind.PAGE, target.service, target.language, target.title))
+    }
+    val navigateTab: (Tab, Target) -> Unit = { tab, target ->
+        val current = Target(tab.service, tab.language, tab.title.orEmpty())
+        if (current != target) {
+            pageHistory[tab.id] = pageHistory[tab.id].orEmpty() + current
+            store.update(
+                tab.copy(
+                    service = target.service,
+                    language = target.language,
+                    title = target.title,
+                ),
+            )
+        }
+    }
+    val changeLanguage: (Tab, String) -> Unit = { tab, lang ->
+        if (lang != tab.language) {
+            val current = Target(tab.service, tab.language, tab.title.orEmpty())
+            pageHistory[tab.id] = pageHistory[tab.id].orEmpty() + current
+            store.update(tab.copy(language = lang))
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = false,
@@ -212,11 +244,19 @@ private fun App(
                     store = store,
                     activeId = store.activeId,
                     onSelect = { id ->
-                        store.activate(id)
+                        if (id != store.activeId) {
+                            tabHistory.add(store.activeId)
+                            store.activate(id)
+                        }
                         closeDrawer()
                     },
-                    onClose = { id -> store.close(id) },
+                    onClose = { id ->
+                        store.close(id)
+                        pageHistory.remove(id)
+                        tabHistory.removeAll { it == id }
+                    },
                     onNew = {
+                        tabHistory.add(store.activeId)
                         store.add(store.newSearchTab())
                         closeDrawer()
                     },
@@ -238,13 +278,49 @@ private fun App(
                         store = store,
                         tab = active,
                         onMenu = openDrawer,
+                        onOpenPage = openPageTab,
                     )
                 TabKind.PAGE ->
                     ReaderTab(
                         store = store,
                         tab = active,
                         onMenu = openDrawer,
+                        onNavigate = { target -> navigateTab(active, target) },
+                        onLanguageChange = { lang -> changeLanguage(active, lang) },
+                        onNewTab = openPageTab,
                     )
+            }
+        }
+    }
+
+    val canGoBack =
+        pageHistory[active.id].orEmpty().isNotEmpty() ||
+            tabHistory.any { id -> store.tabs.any { it.id == id } }
+    BackHandler(enabled = drawerState.isOpen || canGoBack) {
+        if (drawerState.isOpen) {
+            closeDrawer()
+        } else {
+            val stack = pageHistory[active.id].orEmpty()
+            if (stack.isNotEmpty()) {
+                val previous = stack.last()
+                pageHistory[active.id] = stack.dropLast(1)
+                store.update(
+                    active.copy(
+                        service = previous.service,
+                        language = previous.language,
+                        title = previous.title,
+                    ),
+                )
+            } else {
+                var target: String? = null
+                while (tabHistory.isNotEmpty()) {
+                    val id = tabHistory.removeAt(tabHistory.lastIndex)
+                    if (id != store.activeId && store.tabs.any { it.id == id }) {
+                        target = id
+                        break
+                    }
+                }
+                target?.let(store::activate)
             }
         }
     }
@@ -259,6 +335,7 @@ private fun SearchTab(
     store: Store,
     tab: Tab,
     onMenu: () -> Unit,
+    onOpenPage: (Target) -> Unit,
 ) {
     SearchScreen(
         tab = tab,
@@ -271,14 +348,7 @@ private fun SearchTab(
             store.update(tab.copy(language = lang))
         },
         onOpen = { result ->
-            store.add(
-                store.freshTab(
-                    kind = TabKind.PAGE,
-                    service = result.service,
-                    language = result.language,
-                    title = result.title,
-                ),
-            )
+            onOpenPage(Target(result.service, result.language, result.title))
         },
     )
 }
@@ -288,6 +358,9 @@ private fun ReaderTab(
     store: Store,
     tab: Tab,
     onMenu: () -> Unit,
+    onNavigate: (Target) -> Unit,
+    onLanguageChange: (String) -> Unit,
+    onNewTab: (Target) -> Unit,
 ) {
     val context = LocalContext.current
     var linkTarget by remember(tab.id) { mutableStateOf<Target?>(null) }
@@ -315,22 +388,14 @@ private fun ReaderTab(
             if (tab.service.hasLanguages) {
                 LanguageButton(
                     code = tab.language ?: "en",
-                    onPick = { store.update(tab.copy(language = it)) },
+                    onPick = onLanguageChange,
                 )
             }
         }
         ReaderScreen(
             tab = tab,
             fontSize = store.fontSize,
-            onNavigate = { target ->
-                store.update(
-                    tab.copy(
-                        service = target.service,
-                        language = target.language,
-                        title = target.title,
-                    ),
-                )
-            },
+            onNavigate = onNavigate,
             onOpenExternal = { url -> openExternal(context, url) },
             onLongPressLink = { url ->
                 val target = WikiUrls.parse(url, tab.service, tab.language)
@@ -353,16 +418,7 @@ private fun ReaderTab(
         LinkDialog(
             target = linkTarget,
             external = externalLink,
-            onNewTab = { target ->
-                store.add(
-                    store.freshTab(
-                        kind = TabKind.PAGE,
-                        service = target.service,
-                        language = target.language,
-                        title = target.title,
-                    ),
-                )
-            },
+            onNewTab = onNewTab,
             onOpenExternal = { url -> openExternal(context, url) },
             onDismiss = {
                 linkTarget = null
