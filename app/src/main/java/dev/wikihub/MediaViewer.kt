@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -79,6 +80,9 @@ fun MediaViewerDialog(
                 "audio" -> """<audio src="${attr(item.url)}" controls autoplay></audio>"""
                 else -> """<img src="${attr(item.url)}" alt="${attr(item.title)}">"""
             }
+        val configuration = LocalConfiguration.current
+        val width = configuration.screenWidthDp
+        val height = configuration.screenHeightDp
         val startTime =
             if (item.startTime.isFinite()) item.startTime.coerceAtLeast(0.0) else 0.0
         val startText = String.format(Locale.US, "%.3f", startTime)
@@ -90,32 +94,35 @@ fun MediaViewerDialog(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
 <style>
-html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+html, body {
+  margin: 0; padding: 0; background: #000; overflow: hidden;
+  width: ${width}px; height: ${height}px;
+}
 body { display: flex; align-items: center; justify-content: center; }
-img { display: block; width: auto; height: auto; object-fit: contain; }
-video { object-fit: contain; background: #000; }
+img {
+  display: block; width: auto; height: auto; object-fit: contain;
+  max-width: ${width}px; max-height: ${height}px;
+}
+video { width: ${width}px; height: ${height}px; object-fit: contain; background: #000; }
+audio { width: ${(width - 48).coerceAtLeast(200)}px; }
 </style>
 </head><body>
 $body
 <script>
+window.__fitMedia = function (w, h) {
+  document.documentElement.style.width = w + 'px';
+  document.documentElement.style.height = h + 'px';
+  document.body.style.width = w + 'px';
+  document.body.style.height = h + 'px';
+  var img = document.querySelector('img');
+  if (img) { img.style.maxWidth = w + 'px'; img.style.maxHeight = h + 'px'; }
+  var video = document.querySelector('video');
+  if (video) { video.style.width = w + 'px'; video.style.height = h + 'px'; }
+  var audio = document.querySelector('audio');
+  if (audio) { audio.style.width = Math.max(200, w - 48) + 'px'; }
+};
 (function () {
-  function fit() {
-    var w = window.innerWidth || document.documentElement.clientWidth;
-    var h = window.innerHeight || document.documentElement.clientHeight;
-    document.documentElement.style.width = w + 'px';
-    document.documentElement.style.height = h + 'px';
-    document.body.style.width = w + 'px';
-    document.body.style.height = h + 'px';
-    var img = document.querySelector('img');
-    if (img) { img.style.maxWidth = w + 'px'; img.style.maxHeight = h + 'px'; }
-    var video = document.querySelector('video');
-    if (video) { video.style.width = w + 'px'; video.style.height = h + 'px'; }
-    var audio = document.querySelector('audio');
-    if (audio) { audio.style.width = Math.max(200, w - 48) + 'px'; }
-  }
-  window.addEventListener('resize', fit);
-  window.addEventListener('orientationchange', function () { setTimeout(fit, 100); });
-  fit();
+  window.__fitMedia($width, $height);
   var startTime = $startText;
   if (startTime > 0) {
     var v = document.querySelector('video');
@@ -157,6 +164,11 @@ $body
                             html,
                             "text/html",
                             "utf-8",
+                            null,
+                        )
+                    } else {
+                        webView.evaluateJavascript(
+                            "window.__fitMedia && window.__fitMedia($width, $height)",
                             null,
                         )
                     }
