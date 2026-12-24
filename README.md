@@ -1,6 +1,12 @@
 # WikiHub
 
-An Android reader and universal search for Wikipedia, Wiktionary, Wikisource and Wikimedia Commons.
+<p align="center">
+  <img src="docs/screenshot-tabs.png" width="240" alt="Tabs pane">
+  <img src="docs/screenshot-search.png" width="240" alt="Search results">
+  <img src="docs/screenshot-reader.png" width="240" alt="Article reader">
+</p>
+
+A Material You Android reader and universal search for Wikipedia, Wiktionary, Wikisource and Wikimedia Commons.
 
 - Unified search with site filter pills and infinite scroll
 - Persistent tabs in a slide-out left pane
@@ -27,14 +33,3 @@ Same checks locally and in CI:
 ./gradlew spotlessCheck :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ./tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
 ```
-
-## Release
-
-1. Run `./tools/make-keystore.sh` once to create `wikihub.jks`.
-2. Add repository secrets:
-   - `WIKIHUB_KEYSTORE_BASE64` — base64 of `wikihub.jks`
-   - `WIKIHUB_KEYSTORE_PASSWORD`
-   - `WIKIHUB_KEY_ALIAS` — `wikihub`
-   - `WIKIHUB_KEY_PASSWORD`
-3. Push a tag like `v0.2.0`; the release workflow builds, checks, signs, verifies and publishes `wikihub-v0.2.0.apk`.
-The version name/code are derived from the tag.
