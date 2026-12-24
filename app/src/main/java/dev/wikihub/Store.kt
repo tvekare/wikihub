@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import java.util.UUID
 
-class Store(context: Context) {
+class Store(
+    context: Context,
+) {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("wikihub", Context.MODE_PRIVATE)
 
@@ -66,10 +68,12 @@ class Store(context: Context) {
         }
     }
 
-    fun defaultLang(service: Service): String =
-        if (service == Service.COMMONS) "en" else defaults[service] ?: systemLanguage()
+    fun defaultLang(service: Service): String = if (service == Service.COMMONS) "en" else defaults[service] ?: systemLanguage()
 
-    fun setDefaultLang(service: Service, code: String) {
+    fun setDefaultLang(
+        service: Service,
+        code: String,
+    ) {
         defaults[service] = code
         prefs.edit().putString("lang_${service.name.lowercase()}", code).apply()
         // Until the search language is picked by hand, search follows the default language.
@@ -113,10 +117,15 @@ class Store(context: Context) {
         persistPages("recents", recents)
     }
 
-    private fun samePage(a: Target, b: Target): Boolean =
-        a.service == b.service && a.language == b.language && a.title == b.title
+    private fun samePage(
+        a: Target,
+        b: Target,
+    ): Boolean = a.service == b.service && a.language == b.language && a.title == b.title
 
-    private fun persistPages(key: String, pages: List<Target>) {
+    private fun persistPages(
+        key: String,
+        pages: List<Target>,
+    ) {
         val array = JSONArray()
         for (page in pages) array.put(page.toJson())
         prefs.edit().putString(key, array.toString()).apply()
@@ -159,7 +168,10 @@ class Store(context: Context) {
         save()
     }
 
-    fun add(tab: Tab, activate: Boolean = true) {
+    fun add(
+        tab: Tab,
+        activate: Boolean = true,
+    ) {
         tabs = tabs + tab
         if (activate) activeId = tab.id
         save()

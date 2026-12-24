@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -78,9 +77,7 @@ private data class CachedSearch(
 private object SearchCache {
     private val entries =
         object : LinkedHashMap<String, CachedSearch>(16, 0.75f, true) {
-            override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, CachedSearch>?,
-            ): Boolean = size > 16
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearch>?): Boolean = size > 16
         }
 
     @Synchronized
@@ -187,16 +184,19 @@ fun SearchScreen(
         }
     }
 
-    val results = remember(byService) {
-        Wiki.interleave(byService.mapValues { Wiki.ResultPage(it.value, null) })
-    }
-    val filtered = remember(results, tab.filter) {
-        if (tab.filter == null) results else results.filter { it.service == tab.filter }
-    }
-    val hasMore = remember(cursors, tab.filter) {
-        val filter = tab.filter
-        if (filter == null) Service.entries.any { cursors[it] != null } else cursors[filter] != null
-    }
+    val results =
+        remember(byService) {
+            Wiki.interleave(byService.mapValues { Wiki.ResultPage(it.value, null) })
+        }
+    val filtered =
+        remember(results, tab.filter) {
+            if (tab.filter == null) results else results.filter { it.service == tab.filter }
+        }
+    val hasMore =
+        remember(cursors, tab.filter) {
+            val filter = tab.filter
+            if (filter == null) Service.entries.any { cursors[it] != null } else cursors[filter] != null
+        }
 
     LaunchedEffect(tab.id, query, tab.filter) {
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
@@ -208,10 +208,10 @@ fun SearchScreen(
         val filter = tab.filter ?: return@LaunchedEffect
         if (
             query.isNotBlank() &&
-                !loading &&
-                !loadingMore &&
-                filtered.size < FILTER_FILL_RESULTS &&
-                cursors[filter] != null
+            !loading &&
+            !loadingMore &&
+            filtered.size < FILTER_FILL_RESULTS &&
+            cursors[filter] != null
         ) {
             loadingMore = true
             request += 1

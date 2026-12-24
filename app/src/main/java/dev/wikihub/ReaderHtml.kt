@@ -30,7 +30,11 @@ object ReaderHtml {
             .replace("<", "&lt;")
             .replace(">", "&gt;")
 
-    fun build(raw: String, colors: ReaderColors, media: Wiki.Media? = null): String {
+    fun build(
+        raw: String,
+        colors: ReaderColors,
+        media: Wiki.Media? = null,
+    ): String {
         val body =
             raw
                 .replace("src=\"//", "src=\"https://")
@@ -44,11 +48,23 @@ object ReaderHtml {
         val mediaHtml =
             when (media?.type) {
                 "video" ->
-                    """<div class="commons-media-card video-card" data-media-type="video" data-media-url="${attr(media.full)}" data-media-title="${attr(media.title)}">${if (media.src.isNotBlank()) """<img src="${attr(media.src)}" alt="${attr(media.title)}">""" else ""}<div class="media-play">&#9654;</div></div>"""
+                    """<div class="commons-media-card video-card" data-media-type="video" data-media-url="${attr(
+                        media.full,
+                    )}" data-media-title="${attr(
+                        media.title,
+                    )}">${if (media.src.isNotBlank()) {
+                        """<img src="${attr(
+                            media.src,
+                        )}" alt="${attr(media.title)}">"""
+                    } else {
+                        ""
+                    }}<div class="media-play">&#9654;</div></div>"""
                 "audio" ->
                     """<div class="commons-media-card audio-card"><audio controls src="${attr(media.full)}"></audio></div>"""
                 "image" ->
-                    """<div class="commons-media-card"><img src="${attr(media.src)}" data-full-url="${attr(media.full)}" alt="${attr(media.title)}" loading="eager"></div>"""
+                    """<div class="commons-media-card"><img src="${attr(
+                        media.src,
+                    )}" data-full-url="${attr(media.full)}" alt="${attr(media.title)}" loading="eager"></div>"""
                 else -> ""
             }
         return """
@@ -336,7 +352,7 @@ $mediaHtml
 $body
 <script>$JS</script>
 </body></html>
-        """.trimIndent()
+            """.trimIndent()
     }
 
     val JS: String =

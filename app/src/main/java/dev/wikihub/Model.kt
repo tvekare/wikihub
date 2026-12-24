@@ -3,11 +3,15 @@ package dev.wikihub
 import android.net.Uri
 import org.json.JSONObject
 
-enum class Service(val label: String, val domain: String) {
+enum class Service(
+    val label: String,
+    val domain: String,
+) {
     WIKIPEDIA("Wikipedia", "wikipedia.org"),
     WIKTIONARY("Wiktionary", "wiktionary.org"),
     WIKISOURCE("Wikisource", "wikisource.org"),
-    COMMONS("Commons", "wikimedia.org");
+    COMMONS("Commons", "wikimedia.org"),
+    ;
 
     val hasLanguages: Boolean get() = this != COMMONS
 
@@ -18,7 +22,10 @@ enum class Service(val label: String, val domain: String) {
         }
 }
 
-data class Language(val code: String, val name: String)
+data class Language(
+    val code: String,
+    val name: String,
+)
 
 val Languages =
     listOf(
@@ -59,7 +66,11 @@ val Languages =
 fun languageName(code: String): String = Languages.firstOrNull { it.code == code }?.name ?: code
 
 fun systemLanguage(): String {
-    val lang = java.util.Locale.getDefault().language.lowercase()
+    val lang =
+        java.util.Locale
+            .getDefault()
+            .language
+            .lowercase()
     return if (Languages.any { it.code == lang }) lang else "en"
 }
 
@@ -132,7 +143,11 @@ data class VideoResume(
     val token: Long = System.nanoTime(),
 )
 
-data class Target(val service: Service, val language: String?, val title: String) {
+data class Target(
+    val service: Service,
+    val language: String?,
+    val title: String,
+) {
     fun toJson(): JSONObject =
         JSONObject().apply {
             put("service", service.name)
@@ -159,7 +174,11 @@ object WikiUrls {
      * Turns a link into a wiki target when it points at one of the supported projects.
      * Returns null for anything else (external sites, upload hosts, special pages).
      */
-    fun parse(url: String, fallbackService: Service, fallbackLanguage: String?): Target? {
+    fun parse(
+        url: String,
+        fallbackService: Service,
+        fallbackLanguage: String?,
+    ): Target? {
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase()
         val path = uri.path.orEmpty()
@@ -182,7 +201,10 @@ object WikiUrls {
         return Target(service, language, cleanTitle)
     }
 
-    private fun projectOf(host: String, fallbackLanguage: String?): Pair<Service, String?>? {
+    private fun projectOf(
+        host: String,
+        fallbackLanguage: String?,
+    ): Pair<Service, String?>? {
         if (host == "commons.wikimedia.org" || host == "commons.m.wikimedia.org") {
             return Service.COMMONS to null
         }

@@ -81,7 +81,9 @@ private const val VIDEO_SOURCE_JS =
 })()
     """
 
-class MediaBridge(private val view: WikiWebView) {
+class MediaBridge(
+    private val view: WikiWebView,
+) {
     @JavascriptInterface
     fun open(
         type: String,
@@ -94,7 +96,9 @@ class MediaBridge(private val view: WikiWebView) {
     }
 }
 
-class WikiWebView(context: Context) : WebView(context) {
+class WikiWebView(
+    context: Context,
+) : WebView(context) {
     var onNavigate: ((String) -> Boolean)? = null
     var onLinkLongPress: ((String) -> Unit)? = null
     var onRendered: (() -> Unit)? = null
@@ -138,7 +142,9 @@ private sealed interface PageState {
 
     data object Missing : PageState
 
-    data class Ready(val page: Wiki.Page) : PageState
+    data class Ready(
+        val page: Wiki.Page,
+    ) : PageState
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -296,7 +302,10 @@ fun ReaderScreen(
                                     return (view as WikiWebView).onNavigate?.invoke(url) ?: false
                                 }
 
-                                override fun onPageFinished(view: WebView, url: String) {
+                                override fun onPageFinished(
+                                    view: WebView,
+                                    url: String,
+                                ) {
                                     view.post { (view as WikiWebView).onRendered?.invoke() }
                                 }
                             }

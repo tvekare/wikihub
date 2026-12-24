@@ -8,7 +8,12 @@ import android.os.Bundle
 class ProcessText : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val text = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
+        val text =
+            intent
+                ?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                ?.toString()
+                ?.trim()
+                .orEmpty()
         if (text.isNotEmpty()) {
             startActivity(
                 Intent(this, MainActivity::class.java)

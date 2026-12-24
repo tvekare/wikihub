@@ -68,7 +68,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private data class Incoming(val text: String, val token: Long = System.nanoTime())
+private data class Incoming(
+    val text: String,
+    val token: Long = System.nanoTime(),
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 class MainActivity : ComponentActivity() {
@@ -413,9 +416,10 @@ private fun ReaderTab(
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    painter = painterResource(
-                        if (bookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline,
-                    ),
+                    painter =
+                        painterResource(
+                            if (bookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline,
+                        ),
                     contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
                     tint =
                         if (bookmarked) {

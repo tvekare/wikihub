@@ -15,9 +15,18 @@ import java.util.zip.GZIPInputStream
 object Wiki {
     private const val UA = "WikiHub/0.1 (https://github.com/tvekare/wikihub)"
 
-    data class Media(val type: String, val src: String, val full: String, val title: String)
+    data class Media(
+        val type: String,
+        val src: String,
+        val full: String,
+        val title: String,
+    )
 
-    data class Page(val title: String, val html: String, val media: Media? = null)
+    data class Page(
+        val title: String,
+        val html: String,
+        val media: Media? = null,
+    )
 
     private val pageCache =
         object : LinkedHashMap<String, Page>(32, 0.75f, true) {
@@ -37,7 +46,10 @@ object Wiki {
 
     private val whitespace = Regex("\\s+")
 
-    data class ResultPage(val results: List<Result>, val nextOffset: Int?)
+    data class ResultPage(
+        val results: List<Result>,
+        val nextOffset: Int?,
+    )
 
     suspend fun searchPage(
         query: String,
@@ -153,7 +165,11 @@ object Wiki {
         return ResultPage(out, next)
     }
 
-    private suspend fun searchCommons(query: String, offset: Int, limit: Int): ResultPage {
+    private suspend fun searchCommons(
+        query: String,
+        offset: Int,
+        limit: Int,
+    ): ResultPage {
         val url =
             "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
                 "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$limit&gsroffset=$offset" +
@@ -231,7 +247,11 @@ object Wiki {
         return out
     }
 
-    fun page(service: Service, language: String?, title: String): Page? {
+    fun page(
+        service: Service,
+        language: String?,
+        title: String,
+    ): Page? {
         val key = "${service.name}|${language ?: ""}|$title"
         synchronized(pageCache) { pageCache[key] }?.let { return it }
         val url =
@@ -262,10 +282,12 @@ object Wiki {
                 "&titles=${encode(fileTitle)}&prop=imageinfo&iiprop=url%7Cmime%7Csize&iiurlwidth=1400"
         val json = httpGet(url) ?: return null
         return runCatching {
-            val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages")
-                ?: return@runCatching null
-            val info = pages.optJSONObject(0)?.optJSONArray("imageinfo")?.optJSONObject(0)
-                ?: return@runCatching null
+            val pages =
+                JSONObject(json).optJSONObject("query")?.optJSONArray("pages")
+                    ?: return@runCatching null
+            val info =
+                pages.optJSONObject(0)?.optJSONArray("imageinfo")?.optJSONObject(0)
+                    ?: return@runCatching null
             val original = info.optString("url").takeIf { it.isNotBlank() } ?: return@runCatching null
             val thumb = info.optString("thumburl").takeIf { it.isNotBlank() }
             val mime = info.optString("mime").lowercase()
@@ -285,7 +307,11 @@ object Wiki {
         }.getOrNull()
     }
 
-    fun resolve(service: Service, language: String?, text: String): String? {
+    fun resolve(
+        service: Service,
+        language: String?,
+        text: String,
+    ): String? {
         val url =
             "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
                 "&redirects=1&titles=${encode(text)}"
