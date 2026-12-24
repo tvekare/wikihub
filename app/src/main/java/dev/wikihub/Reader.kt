@@ -157,6 +157,9 @@ fun ReaderScreen(
     onOpenExternal: (String) -> Unit,
     onLongPressLink: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
+    loadPage: (Service, String?, String) -> Wiki.Page? = { service, language, title ->
+        Wiki.page(service, language, title)
+    },
     resumeVideo: VideoResume? = null,
     onResumeApplied: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -231,7 +234,7 @@ fun ReaderScreen(
 
     LaunchedEffect(tab.id, service, language, title) {
         state = PageState.Loading
-        val page = withContext(Dispatchers.IO) { Wiki.page(service, language, title) }
+        val page = withContext(Dispatchers.IO) { loadPage(service, language, title) }
         state = if (page != null) PageState.Ready(page) else PageState.Missing
     }
 

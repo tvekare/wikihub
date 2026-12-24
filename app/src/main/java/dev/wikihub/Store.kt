@@ -7,7 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
 class Store(
@@ -21,12 +26,15 @@ class Store(
     var fontSize by mutableStateOf(prefs.getInt("font", 17))
     var searchLang by mutableStateOf(prefs.getString("search_lang", null))
     var selectionAction by mutableStateOf(prefs.getBoolean("selection_action", false))
+    var autoSaveBookmarks by mutableStateOf(prefs.getBoolean("auto_save_bookmarks", false))
     var homeList by mutableStateOf(
         runCatching { HomeList.valueOf(prefs.getString("home_list", null) ?: "BOOKMARKS") }
             .getOrDefault(HomeList.BOOKMARKS),
     )
     var bookmarks by mutableStateOf(loadPages("bookmarks"))
+    var offlinePages by mutableStateOf(loadPages("offline_pages"))
     var recents by mutableStateOf(loadPages("recents"))
+    private val offlineDir = File(appContext.filesDir, "offline")
     private val defaults = mutableStateMapOf<Service, String>()
 
     init {
@@ -44,6 +52,78 @@ class Store(
                 ?: tabs.first().id
         applySelectionAction()
         save()
+    }
+
+    fun updateAutoSaveBookmarks(enabled: Boolean) {
+        autoSaveBookmarks = enabled
+        prefs.edit().putBoolean("auto_save_bookmarks", enabled).apply()
+    }
+
+    fun isOfflineSaved(target: Target): Boolean = offlinePages.any { samePage(it, target) }
+
+    suspend fun saveOffline(
+        target: Target,
+        page: Wiki.Page,
+    ) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                offlineDir.mkdirs()
+                val obj =
+                    JSONObject().apply {
+                        put("title", page.title)
+                        put("html", page.html)
+                        page.media?.let { media ->
+                            put(
+                                "media",
+                                JSONObject().apply {
+                                    put("type", media.type)
+                                    put("src", media.src)
+                                    put("full", media.full)
+                                    put("title", media.title)
+                                },
+                            )
+                        }
+                    }
+                offlineFile(target).writeText(obj.toString())
+            }
+        }
+        offlinePages = listOf(target) + offlinePages.filterNot { samePage(it, target) }
+        persistPages("offline_pages", offlinePages)
+    }
+
+    fun loadOffline(
+        service: Service,
+        language: String?,
+        title: String,
+    ): Wiki.Page? {
+        val file = offlineFile(Target(service, language, title))
+        if (!file.isFile) return null
+        return runCatching {
+            val obj = JSONObject(file.readText())
+            val media =
+                obj.optJSONObject("media")?.let {
+                    Wiki.Media(
+                        it.optString("type"),
+                        it.optString("src"),
+                        it.optString("full"),
+                        it.optString("title"),
+                    )
+                }
+            Wiki.Page(obj.optString("title", title), obj.optString("html"), media)
+        }.getOrNull()
+    }
+
+    fun deleteOffline(target: Target) {
+        offlineFile(target).delete()
+        offlinePages = offlinePages.filterNot { samePage(it, target) }
+        persistPages("offline_pages", offlinePages)
+    }
+
+    private fun offlineFile(target: Target): File {
+        val key = "${target.service.name}|${target.language ?: ""}|${target.title}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) }
+        return File(offlineDir, "$name.json")
     }
 
     fun updateSelectionAction(enabled: Boolean) {

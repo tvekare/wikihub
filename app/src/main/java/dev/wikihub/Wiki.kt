@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -325,6 +326,48 @@ object Wiki {
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    suspend fun wikisourceBookTitles(
+        language: String?,
+        currentTitle: String,
+    ): List<String> =
+        withContext(Dispatchers.IO) {
+            val title = currentTitle.trim()
+            if (title.isEmpty()) return@withContext emptyList()
+            val root = title.substringBefore("/")
+            val out = LinkedHashSet<String>()
+            out.add(title)
+            out.add(root)
+            var cont: String? = null
+            var batches = 0
+            while (batches < 10 && out.size < 600) {
+                val url =
+                    "https://${Service.WIKISOURCE.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
+                        "&list=allpages&apnamespace=0&apprefix=${encode("$root/")}&aplimit=max" +
+                        (cont?.let { "&apcontinue=${encode(it)}" } ?: "")
+                val json = httpGet(url) ?: break
+                val obj = runCatching { JSONObject(json) }.getOrNull() ?: break
+                val pages = obj.optJSONObject("query")?.optJSONArray("allpages")
+                if (pages != null) {
+                    for (i in 0 until pages.length()) {
+                        val pageTitle =
+                            pages
+                                .optJSONObject(i)
+                                ?.optString("title")
+                                ?.trim()
+                                .orEmpty()
+                        if (pageTitle.isNotEmpty() && !pageTitle.endsWith(".css") && !pageTitle.endsWith(".js")) {
+                            out.add(pageTitle)
+                        }
+                    }
+                }
+                val next = obj.optJSONObject("continue")?.optString("apcontinue")?.takeIf { it.isNotBlank() }
+                if (next == null) break
+                cont = next
+                batches += 1
+            }
+            out.toList()
+        }
 
     private fun httpGet(url: String): String? {
         repeat(2) { attempt ->

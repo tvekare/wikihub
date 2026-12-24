@@ -37,8 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +50,7 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -58,6 +62,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +72,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class Incoming(
     val text: String,
@@ -352,7 +360,14 @@ private fun SearchTab(
     onMenu: () -> Unit,
     onOpenPage: (Target) -> Unit,
 ) {
-    val homeItems = if (store.homeList == HomeList.RECENTS) store.recents else store.bookmarks
+    val homeItems =
+        if (store.homeList == HomeList.RECENTS) {
+            store.recents
+        } else {
+            (store.bookmarks + store.offlinePages).distinctBy {
+                Triple(it.service, it.language, it.title)
+            }
+        }
     SearchScreen(
         tab = tab,
         fontScale = store.fontSize / 17f,
@@ -385,8 +400,56 @@ private fun ReaderTab(
     var externalLink by remember(tab.id) { mutableStateOf<String?>(null) }
     var mediaItem by remember(tab.id) { mutableStateOf<MediaItem?>(null) }
     var resumeVideo by remember(tab.id) { mutableStateOf<VideoResume?>(null) }
+    var askSaveBook by remember(tab.id) { mutableStateOf(false) }
+    var saving by remember(tab.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val pageTarget = Target(tab.service, tab.language, tab.title.orEmpty())
     val bookmarked = store.isBookmarked(pageTarget)
+    val saved = store.isOfflineSaved(pageTarget)
+
+    val saveTargets: (List<Target>) -> Unit = { targets ->
+        if (!saving) {
+            saving = true
+            scope.launch {
+                for (target in targets) {
+                    if (!store.isOfflineSaved(target)) {
+                        val page =
+                            withContext(Dispatchers.IO) {
+                                Wiki.page(target.service, target.language, target.title)
+                            }
+                        if (page != null) store.saveOffline(target, page)
+                    }
+                }
+                saving = false
+            }
+        }
+    }
+
+    val saveWholeBook: () -> Unit = {
+        askSaveBook = false
+        if (!saving) {
+            saving = true
+            scope.launch {
+                val titles =
+                    withContext(Dispatchers.IO) {
+                        Wiki.wikisourceBookTitles(tab.language, tab.title.orEmpty())
+                    }
+                val targets =
+                    (listOf(pageTarget) + titles.map { Target(Service.WIKISOURCE, tab.language, it) })
+                        .distinctBy { it.title }
+                for (target in targets) {
+                    if (!store.isOfflineSaved(target)) {
+                        val page =
+                            withContext(Dispatchers.IO) {
+                                Wiki.page(target.service, target.language, target.title)
+                            }
+                        if (page != null) store.saveOffline(target, page)
+                    }
+                }
+                saving = false
+            }
+        }
+    }
 
     LaunchedEffect(tab.id, tab.service, tab.language, tab.title) {
         if (!tab.title.isNullOrBlank()) store.recordRecent(pageTarget)
@@ -412,7 +475,13 @@ private fun ReaderTab(
                 fontWeight = FontWeight.Medium,
             )
             IconButton(
-                onClick = { store.toggleBookmark(pageTarget) },
+                onClick = {
+                    val wasBookmarked = bookmarked
+                    store.toggleBookmark(pageTarget)
+                    if (!wasBookmarked && store.autoSaveBookmarks && !store.isOfflineSaved(pageTarget)) {
+                        saveTargets(listOf(pageTarget))
+                    }
+                },
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
@@ -430,6 +499,39 @@ private fun ReaderTab(
                     modifier = Modifier.size(20.dp),
                 )
             }
+            IconButton(
+                onClick = {
+                    when {
+                        saved -> store.deleteOffline(pageTarget)
+                        tab.service == Service.WIKISOURCE -> askSaveBook = true
+                        else -> saveTargets(listOf(pageTarget))
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.size(40.dp),
+            ) {
+                when {
+                    saving ->
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    saved ->
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Remove download",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    else ->
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = "Download",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                }
+            }
             if (tab.service.hasLanguages) {
                 LanguageButton(
                     code = tab.language ?: "en",
@@ -443,6 +545,9 @@ private fun ReaderTab(
             onNavigate = onNavigate,
             onOpenExternal = { url -> openExternal(context, url) },
             onOpenMedia = { mediaItem = it },
+            loadPage = { service, language, title ->
+                store.loadOffline(service, language, title) ?: Wiki.page(service, language, title)
+            },
             resumeVideo = resumeVideo,
             onResumeApplied = { resumeVideo = null },
             onLongPressLink = { url ->
@@ -471,6 +576,27 @@ private fun ReaderTab(
             onDismiss = {
                 linkTarget = null
                 externalLink = null
+            },
+        )
+    }
+
+    if (askSaveBook) {
+        AlertDialog(
+            onDismissRequest = { askSaveBook = false },
+            title = { Text("Save Wikisource page") },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            askSaveBook = false
+                            saveTargets(listOf(pageTarget))
+                        },
+                    ) { Text("Just this page") }
+                    TextButton(onClick = saveWholeBook) { Text("Whole book") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { askSaveBook = false }) { Text("Cancel") }
             },
         )
     }

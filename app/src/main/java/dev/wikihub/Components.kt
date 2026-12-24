@@ -202,6 +202,21 @@ fun SettingsDialog(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Save bookmarks offline",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(
+                        checked = store.autoSaveBookmarks,
+                        onCheckedChange = { store.updateAutoSaveBookmarks(it) },
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 for (service in listOf(Service.WIKIPEDIA, Service.WIKTIONARY, Service.WIKISOURCE)) {
                     DefaultLanguageRow(
                         label = service.label,
