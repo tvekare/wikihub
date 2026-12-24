@@ -118,6 +118,8 @@ fun SearchScreen(
     var loadingMore by remember(tab.id) { mutableStateOf(false) }
     var focused by remember(tab.id) { mutableStateOf(false) }
     var request by remember(tab.id, query, language) { mutableStateOf(0) }
+    var failedServices by remember(tab.id, query, language) { mutableStateOf<Set<Service>>(emptySet()) }
+    var failureCount by remember(tab.id, query, language) { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(tab.id, query, language, request) {
@@ -125,6 +127,8 @@ fun SearchScreen(
         if (query.isBlank()) {
             byService = emptyMap()
             cursors = emptyMap()
+            failedServices = emptySet()
+            failureCount = 0
             loading = false
             loadingMore = false
             return@LaunchedEffect
@@ -135,11 +139,15 @@ fun SearchScreen(
             if (cached != null) {
                 byService = cached.byService
                 cursors = cached.cursors
+                failedServices = emptySet()
+                failureCount = 0
                 loading = false
                 return@LaunchedEffect
             }
             byService = emptyMap()
             cursors = emptyMap()
+            failedServices = emptySet()
+            failureCount = 0
             loading = true
             if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
             delay(300)
@@ -155,12 +163,20 @@ fun SearchScreen(
                                 limit = INITIAL_RESULTS_PER_SOURCE,
                             )
                         val page = batch[service] ?: return@launch
-                        byService = byService + (service to page.results)
-                        cursors = cursors + (service to page.nextOffset)
+                        if (page.failed) {
+                            failedServices = failedServices + service
+                            cursors = cursors + (service to 0)
+                        } else {
+                            byService = byService + (service to page.results)
+                            cursors = cursors + (service to page.nextOffset)
+                            failedServices = failedServices - service
+                        }
                     }
                 }
             }
-            SearchCache.put(key, CachedSearch(byService, cursors))
+            if (failedServices.isEmpty()) {
+                SearchCache.put(key, CachedSearch(byService, cursors))
+            }
             loading = false
         } else {
             val filter = tab.filter
@@ -172,14 +188,28 @@ fun SearchScreen(
             }
             val batch = Wiki.searchPage(query, language, offsets, offsets.keys.toList())
             val updated = byService.toMutableMap()
+            val updatedCursors = cursors.toMutableMap()
+            val failedNow = LinkedHashSet<Service>()
             for ((service, page) in batch) {
-                updated[service] =
-                    (updated[service].orEmpty() + page.results)
-                        .distinctBy { Triple(it.service, it.language, it.title) }
+                if (page.failed) {
+                    failedNow.add(service)
+                } else {
+                    updated[service] =
+                        (updated[service].orEmpty() + page.results)
+                            .distinctBy { Triple(it.service, it.language, it.title) }
+                    updatedCursors[service] = page.nextOffset
+                }
             }
             byService = updated
-            cursors = cursors + batch.mapValues { it.value.nextOffset }
-            SearchCache.put(key, CachedSearch(byService, cursors))
+            cursors = updatedCursors
+            if (failedNow.isEmpty()) {
+                failedServices = emptySet()
+                failureCount = 0
+                SearchCache.put(key, CachedSearch(byService, cursors))
+            } else {
+                failureCount += 1
+                failedServices = failedNow
+            }
             loadingMore = false
         }
     }
@@ -202,23 +232,46 @@ fun SearchScreen(
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
 
+    LaunchedEffect(tab.filter) {
+        failedServices = emptySet()
+        failureCount = 0
+    }
+
     // When a source is selected right after a search, top it up to a full page
     // so the filtered view isn't left with only the few streamed results.
-    LaunchedEffect(tab.filter, loading, loadingMore, query, language, filtered.size) {
+    LaunchedEffect(tab.filter, loading, loadingMore, query, language, filtered.size, failedServices) {
         val filter = tab.filter ?: return@LaunchedEffect
         if (
             query.isNotBlank() &&
             !loading &&
             !loadingMore &&
             filtered.size < FILTER_FILL_RESULTS &&
-            cursors[filter] != null
+            cursors[filter] != null &&
+            filter !in failedServices
         ) {
             loadingMore = true
             request += 1
         }
     }
 
-    LaunchedEffect(listState, hasMore, loading, loadingMore, query, filtered.size) {
+    // Retry failed pages with a short backoff instead of clearing the cursor
+    // and stopping at the few results that did arrive.
+    LaunchedEffect(failedServices, failureCount, tab.filter) {
+        if (failedServices.isEmpty() || failureCount > 3) return@LaunchedEffect
+        delay((1000L * failureCount).coerceAtMost(5000L))
+        if (query.isBlank()) return@LaunchedEffect
+        if (!loading && !loadingMore) {
+            val filter = tab.filter
+            val services = if (filter == null) Service.entries else listOf(filter)
+            if (services.any { it in failedServices && cursors[it] != null }) {
+                loadingMore = true
+                request += 1
+            }
+        }
+        failedServices = emptySet()
+    }
+
+    LaunchedEffect(listState, hasMore, loading, loadingMore, query, filtered.size, failedServices) {
         if (query.isBlank()) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
@@ -228,7 +281,7 @@ fun SearchScreen(
             if (hasMore && !loading && !loadingMore && total > 0 && lastVisible >= total - 5) {
                 val filter = tab.filter
                 val services = if (filter == null) Service.entries else listOf(filter)
-                if (services.any { cursors[it] != null }) {
+                if (services.any { cursors[it] != null && it !in failedServices }) {
                     loadingMore = true
                     request += 1
                 }

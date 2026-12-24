@@ -401,6 +401,7 @@ private fun ReaderTab(
     var mediaItem by remember(tab.id) { mutableStateOf<MediaItem?>(null) }
     var resumeVideo by remember(tab.id) { mutableStateOf<VideoResume?>(null) }
     var askSaveBook by remember(tab.id) { mutableStateOf(false) }
+    var askDeleteDownload by remember(tab.id) { mutableStateOf(false) }
     var saving by remember(tab.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pageTarget = Target(tab.service, tab.language, tab.title.orEmpty())
@@ -502,7 +503,7 @@ private fun ReaderTab(
             IconButton(
                 onClick = {
                     when {
-                        saved -> store.deleteOffline(pageTarget)
+                        saved -> askDeleteDownload = true
                         tab.service == Service.WIKISOURCE -> askSaveBook = true
                         else -> saveTargets(listOf(pageTarget))
                     }
@@ -597,6 +598,25 @@ private fun ReaderTab(
             },
             confirmButton = {
                 TextButton(onClick = { askSaveBook = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (askDeleteDownload) {
+        AlertDialog(
+            onDismissRequest = { askDeleteDownload = false },
+            title = { Text("Remove download?") },
+            text = { Text("Delete the offline copy of this page?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askDeleteDownload = false
+                        store.deleteOffline(pageTarget)
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { askDeleteDownload = false }) { Text("Cancel") }
             },
         )
     }

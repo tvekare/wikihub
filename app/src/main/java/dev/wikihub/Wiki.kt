@@ -47,9 +47,15 @@ object Wiki {
 
     private val whitespace = Regex("\\s+")
 
+    private val commonsFallbackCache =
+        object : LinkedHashMap<String, List<Result>>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Result>>?): Boolean = size > 8
+        }
+
     data class ResultPage(
         val results: List<Result>,
         val nextOffset: Int?,
+        val failed: Boolean = false,
     )
 
     suspend fun searchPage(
@@ -73,7 +79,7 @@ object Wiki {
                                     offset,
                                     limit,
                                 )
-                            }.getOrDefault(ResultPage(emptyList(), null))
+                            }.getOrDefault(ResultPage(emptyList(), null, failed = true))
                         service to page
                     }
                 }.awaitAll()
@@ -120,9 +126,11 @@ object Wiki {
                 "&generator=search&gsrsearch=$encoded&gsrnamespace=0&gsrlimit=$limit&gsroffset=$offset" +
                 "&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=160" +
                 "&list=search&srsearch=$encoded&srnamespace=0&srlimit=$limit&sroffset=$offset"
-        val json = httpGet(url) ?: return ResultPage(emptyList(), null)
-        val root = runCatching { JSONObject(json) }.getOrNull() ?: return ResultPage(emptyList(), null)
-        if (root.has("error")) return ResultPage(emptyList(), null)
+        val json = httpGet(url) ?: return ResultPage(emptyList(), null, failed = true)
+        val root =
+            runCatching { JSONObject(json) }.getOrNull()
+                ?: return ResultPage(emptyList(), null, failed = true)
+        if (root.has("error")) return ResultPage(emptyList(), null, failed = true)
         val queryObj = root.optJSONObject("query") ?: return ResultPage(emptyList(), null)
         val search =
             queryObj.optJSONArray("search")?.let { array ->
@@ -210,15 +218,35 @@ object Wiki {
             }
             if (attempt < 2) delay(400L * (attempt + 1))
         }
-        if (offset > 0) return ResultPage(emptyList(), null)
         val fallback =
+            commonsFallbackResults(query)
+                ?: return ResultPage(emptyList(), null, failed = true)
+        val slice = fallback.drop(offset).take(limit)
+        val next =
+            if (slice.isNotEmpty() && offset + slice.size < fallback.size) {
+                offset + slice.size
+            } else {
+                null
+            }
+        return ResultPage(slice, next)
+    }
+
+    private fun commonsFallbackResults(query: String): List<Result>? {
+        synchronized(commonsFallbackCache) {
+            commonsFallbackCache[query]?.let { return it }
+        }
+        val url =
             "https://commons.wikimedia.org/w/rest.php/v1/search/page" +
-                "?q=${encode(query)}&limit=$limit"
-        val json = httpGet(fallback) ?: return ResultPage(emptyList(), null)
+                "?q=${encode(query)}&limit=100"
+        val json = httpGet(url) ?: return null
         val pages =
             runCatching { JSONObject(json).optJSONArray("pages") }.getOrNull()
-                ?: return ResultPage(emptyList(), null)
-        return ResultPage(parseRestPages(Service.COMMONS, null, pages), null)
+                ?: return null
+        val parsed = parseRestPages(Service.COMMONS, null, pages)
+        synchronized(commonsFallbackCache) {
+            commonsFallbackCache[query] = parsed
+        }
+        return parsed
     }
 
     private fun parseRestPages(
