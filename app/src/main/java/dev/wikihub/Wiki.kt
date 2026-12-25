@@ -1,5 +1,6 @@
 package dev.wikihub
 
+import android.net.Uri
 import android.text.Html
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -123,9 +124,9 @@ object Wiki {
         val encoded = encode(query)
         val url =
             "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=$encoded&gsrnamespace=0&gsrlimit=$limit&gsroffset=$offset" +
+                "&generator=search&gsrsearch=$encoded&gsrnamespace=0%7C14&gsrlimit=$limit&gsroffset=$offset" +
                 "&prop=pageimages%7Cdescription&piprop=thumbnail&pithumbsize=160" +
-                "&list=search&srsearch=$encoded&srnamespace=0&srlimit=$limit&sroffset=$offset"
+                "&list=search&srsearch=$encoded&srnamespace=0%7C14&srlimit=$limit&sroffset=$offset"
         val json = httpGet(url) ?: return ResultPage(emptyList(), null, failed = true)
         val root =
             runCatching { JSONObject(json) }.getOrNull()
@@ -181,7 +182,7 @@ object Wiki {
     ): ResultPage {
         val url =
             "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
-                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=$limit&gsroffset=$offset" +
+                "&generator=search&gsrsearch=${encode(query)}&gsrnamespace=6%7C14&gsrlimit=$limit&gsroffset=$offset" +
                 "&prop=imageinfo&iiprop=url&iiurlwidth=160"
         // CirrusSearch on Commons intermittently answers "too busy"; back off
         // and retry, then fall back to the regular page search if needed.
@@ -207,7 +208,9 @@ object Wiki {
                                 ?.optString("thumburl")
                                 ?.let { if (it.startsWith("//")) "https:$it" else it }
                                 ?.takeIf { it.isNotBlank() }
-                        Result(Service.COMMONS, null, title, "", thumb)
+                        val snippet =
+                            if (title.startsWith("Category:", ignoreCase = true)) "Category" else ""
+                        Result(Service.COMMONS, null, title, snippet, thumb)
                     }
                 val next =
                     root
@@ -299,10 +302,68 @@ object Wiki {
                     } else {
                         null
                     }
-                Page(resolvedTitle, parse.optString("text"), media)
+                val categoryHtml =
+                    if (resolvedTitle.contains(":")) {
+                        categoryMembersHtml(service, language, resolvedTitle)
+                    } else {
+                        ""
+                    }
+                Page(resolvedTitle, parse.optString("text") + categoryHtml, media)
             }.getOrNull() ?: return null
         synchronized(pageCache) { pageCache[key] = page }
         return page
+    }
+
+    private fun escapeHtml(value: String): String =
+        value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+
+    private fun categoryMembersHtml(
+        service: Service,
+        language: String?,
+        title: String,
+    ): String {
+        val url =
+            "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
+                "&list=categorymembers&cmtitle=${encode(title)}&cmlimit=max&cmprop=title%7Ctype"
+        val json = httpGet(url) ?: return ""
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return ""
+        if (root.has("error")) return ""
+        val members = root.optJSONObject("query")?.optJSONArray("categorymembers") ?: return ""
+        if (members.length() == 0) return ""
+        val out = StringBuilder()
+        out.append("""<div class="category-page"><div class="category-list">""")
+        for (i in 0 until members.length()) {
+            val member = members.optJSONObject(i) ?: continue
+            val memberTitle = member.optString("title").trim()
+            if (memberTitle.isEmpty()) continue
+            val encoded = Uri.encode(memberTitle.replace(' ', '_'), "/:")
+            val label =
+                memberTitle
+                    .removePrefix("Category:")
+                    .removePrefix("File:")
+            val kind =
+                when {
+                    memberTitle.startsWith("Category:", ignoreCase = true) -> "Subcategory"
+                    memberTitle.startsWith("File:", ignoreCase = true) -> "File"
+                    else -> ""
+                }
+            out.append("<a class=\"category-member\" href=\"/wiki/")
+            out.append(encoded)
+            out.append("\"><span class=\"category-member-title\">")
+            out.append(escapeHtml(label))
+            out.append("</span>")
+            if (kind.isNotEmpty()) {
+                out.append("<span class=\"category-member-kind\">")
+                out.append(kind)
+                out.append("</span>")
+            }
+            out.append("</a>")
+        }
+        out.append("</div></div>")
+        return out.toString()
     }
 
     private fun commonsMedia(fileTitle: String): Media? {

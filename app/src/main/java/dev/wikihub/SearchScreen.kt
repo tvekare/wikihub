@@ -1,6 +1,7 @@
 package dev.wikihub
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -290,6 +292,16 @@ fun SearchScreen(
     }
 
     val showFilters = focused || query.isNotBlank()
+    val loadingAlpha by animateFloatAsState(
+        targetValue = if (loading) 1f else 0f,
+        animationSpec = tween(160),
+        label = "searchLoadingAlpha",
+    )
+    val moreAlpha by animateFloatAsState(
+        targetValue = if (loadingMore) 1f else 0f,
+        animationSpec = tween(180),
+        label = "searchMoreAlpha",
+    )
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -303,20 +315,26 @@ fun SearchScreen(
                         result = Wiki.Result(target.service, target.language, target.title, "", null),
                         fontScale = fontScale,
                         onClick = { onOpenHome(target) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             } else {
                 items(filtered, key = { "${it.service.name}|${it.language}|${it.title}" }) { result ->
-                    ResultRow(result = result, fontScale = fontScale, onClick = { onOpen(result) })
+                    ResultRow(
+                        result = result,
+                        fontScale = fontScale,
+                        onClick = { onOpen(result) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
-                if (loadingMore) {
-                    item(key = "search_loading_more") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                item(key = "search_footer") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (moreAlpha > 0.001f) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(24.dp).alpha(moreAlpha),
                                 strokeWidth = 2.dp,
                             )
                         }
@@ -334,9 +352,9 @@ fun SearchScreen(
                     .background(MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.fillMaxWidth().height(4.dp)) {
-                if (loading) {
+                if (loadingAlpha > 0.001f) {
                     LinearWavyProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().alpha(loadingAlpha),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = Color.Transparent,
                     )
@@ -464,10 +482,11 @@ private fun ResultRow(
     result: Wiki.Result,
     fontScale: Float,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),

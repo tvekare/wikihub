@@ -151,7 +151,24 @@ a { color: var(--link); text-decoration: none; }
 a:active { opacity: 0.55; }
 p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
+.mw-parser-output img, .commons-media-card img { opacity: 0; transition: opacity 0.18s ease; }
+img.wh-loaded { opacity: 1 !important; }
 video { max-width: 100%; height: auto; border-radius: 10px; background: #000; }
+
+.category-page { margin: 1.2em 0; }
+.category-list {
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  overflow: hidden;
+}
+.category-member {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+  color: var(--fg); text-decoration: none;
+}
+.category-member:last-child { border-bottom: none; }
+.category-member:active { background: var(--surface-lowest); }
+.category-member-title { color: var(--link); font-size: 0.95em; }
+.category-member-kind { color: var(--muted); font-size: 0.78em; flex: 0 0 auto; }
 video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .video-shell {
   position: relative; display: block; width: fit-content;
@@ -418,9 +435,18 @@ $body
     wrap.appendChild(table);
   });
 
+  function markImageLoaded(img) {
+    img.classList.add('wh-loaded');
+  }
   document.querySelectorAll('img').forEach(function (img) {
     if (img.getAttribute('src') && img.getAttribute('src').indexOf('//') === 0) {
       img.setAttribute('src', 'https:' + img.getAttribute('src'));
+    }
+    if (img.complete) {
+      markImageLoaded(img);
+    } else {
+      img.addEventListener('load', function () { markImageLoaded(img); }, { once: true });
+      img.addEventListener('error', function () { markImageLoaded(img); }, { once: true });
     }
   });
 
