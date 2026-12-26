@@ -34,3 +34,7 @@ Same checks locally and in CI:
 ./gradlew spotlessCheck :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ./tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
