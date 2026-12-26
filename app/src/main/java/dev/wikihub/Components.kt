@@ -165,6 +165,7 @@ fun SettingsDialog(
     store: Store,
     onDismiss: () -> Unit,
 ) {
+    var askClearRecents by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -193,6 +194,24 @@ fun SettingsDialog(
                         checked = store.homeList == HomeList.RECENTS,
                         onCheckedChange = { store.updateHomeList(HomeList.RECENTS) },
                     ) { Text("Recents") }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Remember recents",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(
+                        checked = store.rememberRecents,
+                        onCheckedChange = { enabled ->
+                            store.updateRememberRecents(enabled)
+                            if (!enabled) askClearRecents = true
+                        },
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -238,6 +257,29 @@ fun SettingsDialog(
                 }
             }
         }
+    }
+    if (askClearRecents) {
+        AlertDialog(
+            onDismissRequest = { askClearRecents = false },
+            title = { Text("Stop remembering recents?") },
+            text = {
+                Text(
+                    "WikiHub will stop keeping track of the pages you open. " +
+                        "Would you like to delete the recents you already have?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        store.clearRecents()
+                        askClearRecents = false
+                    },
+                ) { Text("Delete recents") }
+            },
+            dismissButton = {
+                TextButton(onClick = { askClearRecents = false }) { Text("Keep them") }
+            },
+        )
     }
 }
 

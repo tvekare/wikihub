@@ -319,6 +319,7 @@ object Wiki {
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
+            .replace("\"", "&quot;")
 
     private fun categoryMembersHtml(
         service: Service,
@@ -333,10 +334,15 @@ object Wiki {
         if (root.has("error")) return ""
         val members = root.optJSONObject("query")?.optJSONArray("categorymembers") ?: return ""
         if (members.length() == 0) return ""
+        val items = (0 until members.length()).mapNotNull { members.optJSONObject(it) }
+        val fileTitles =
+            items
+                .map { it.optString("title").trim() }
+                .filter { it.startsWith("File:", ignoreCase = true) }
+        val thumbs = fileThumbnails(service, language, fileTitles)
         val out = StringBuilder()
         out.append("""<div class="category-page"><div class="category-list">""")
-        for (i in 0 until members.length()) {
-            val member = members.optJSONObject(i) ?: continue
+        for (member in items) {
             val memberTitle = member.optString("title").trim()
             if (memberTitle.isEmpty()) continue
             val encoded = Uri.encode(memberTitle.replace(' ', '_'), "/:")
@@ -350,11 +356,18 @@ object Wiki {
                     memberTitle.startsWith("File:", ignoreCase = true) -> "File"
                     else -> ""
                 }
+            val thumb = thumbs[memberTitle]
             out.append("<a class=\"category-member\" href=\"/wiki/")
             out.append(encoded)
-            out.append("\"><span class=\"category-member-title\">")
+            out.append("\"><span class=\"category-member-main\">")
+            if (!thumb.isNullOrBlank()) {
+                out.append("<img class=\"category-thumb\" src=\"")
+                out.append(escapeHtml(thumb))
+                out.append("\" alt=\"\" loading=\"lazy\">")
+            }
+            out.append("<span class=\"category-member-title\">")
             out.append(escapeHtml(label))
-            out.append("</span>")
+            out.append("</span></span>")
             if (kind.isNotEmpty()) {
                 out.append("<span class=\"category-member-kind\">")
                 out.append(kind)
@@ -364,6 +377,37 @@ object Wiki {
         }
         out.append("</div></div>")
         return out.toString()
+    }
+
+    private fun fileThumbnails(
+        service: Service,
+        language: String?,
+        titles: List<String>,
+    ): Map<String, String> {
+        if (titles.isEmpty()) return emptyMap()
+        val result = HashMap<String, String>()
+        for (chunk in titles.distinct().chunked(40)) {
+            val joined = chunk.joinToString("|")
+            val url =
+                "https://${service.host(language)}/w/api.php?action=query&format=json&formatversion=2" +
+                    "&titles=${encode(joined)}&prop=imageinfo&iiprop=url&iiurlwidth=160"
+            val json = httpGet(url) ?: continue
+            val pages =
+                runCatching { JSONObject(json).optJSONObject("query")?.optJSONArray("pages") }
+                    .getOrNull() ?: continue
+            for (i in 0 until pages.length()) {
+                val page = pages.optJSONObject(i) ?: continue
+                val title = page.optString("title")
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val thumb =
+                    info
+                        .optString("thumburl")
+                        .ifBlank { info.optString("url") }
+                        .let { if (it.startsWith("//")) "https:$it" else it }
+                if (title.isNotBlank() && thumb.isNotBlank()) result[title] = thumb
+            }
+        }
+        return result
     }
 
     private fun commonsMedia(fileTitle: String): Media? {

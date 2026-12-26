@@ -27,6 +27,7 @@ class Store(
     var searchLang by mutableStateOf(prefs.getString("search_lang", null))
     var selectionAction by mutableStateOf(prefs.getBoolean("selection_action", false))
     var autoSaveBookmarks by mutableStateOf(prefs.getBoolean("auto_save_bookmarks", false))
+    var rememberRecents by mutableStateOf(prefs.getBoolean("remember_recents", true))
     var homeList by mutableStateOf(
         runCatching { HomeList.valueOf(prefs.getString("home_list", null) ?: "BOOKMARKS") }
             .getOrDefault(HomeList.BOOKMARKS),
@@ -57,6 +58,16 @@ class Store(
     fun updateAutoSaveBookmarks(enabled: Boolean) {
         autoSaveBookmarks = enabled
         prefs.edit().putBoolean("auto_save_bookmarks", enabled).apply()
+    }
+
+    fun updateRememberRecents(enabled: Boolean) {
+        rememberRecents = enabled
+        prefs.edit().putBoolean("remember_recents", enabled).apply()
+    }
+
+    fun clearRecents() {
+        recents = emptyList()
+        persistPages("recents", recents)
     }
 
     fun isOfflineSaved(target: Target): Boolean = offlinePages.any { samePage(it, target) }
@@ -193,6 +204,7 @@ class Store(
     }
 
     fun recordRecent(target: Target) {
+        if (!rememberRecents) return
         recents = (listOf(target) + recents.filterNot { samePage(it, target) }).take(60)
         persistPages("recents", recents)
     }
