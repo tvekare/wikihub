@@ -34,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -186,13 +187,22 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val toggleColors =
+                        ToggleButtonDefaults.colors(
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     ToggleButton(
                         checked = store.homeList == HomeList.BOOKMARKS,
                         onCheckedChange = { store.updateHomeList(HomeList.BOOKMARKS) },
+                        colors = toggleColors,
                     ) { Text("Bookmarks") }
                     ToggleButton(
                         checked = store.homeList == HomeList.RECENTS,
                         onCheckedChange = { store.updateHomeList(HomeList.RECENTS) },
+                        colors = toggleColors,
                     ) { Text("Recents") }
                 }
                 Spacer(Modifier.height(4.dp))

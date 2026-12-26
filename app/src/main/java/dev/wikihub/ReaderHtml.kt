@@ -151,6 +151,10 @@ body {
 .commons-media-card audio { width: 100%; display: block; }
 a { color: var(--link); text-decoration: none; }
 a:active { opacity: 0.55; }
+button, input[type="button"], input[type="submit"], select, textarea {
+  background: var(--surface-high) !important; color: var(--fg) !important;
+  border: 1px solid var(--border) !important; border-radius: 8px;
+}
 p { margin: 0 0 0.95em; }
 img { max-width: 100%; height: auto; }
 .mw-parser-output img, .commons-media-card img, .category-page img { opacity: 0; transition: opacity 0.18s ease; }
