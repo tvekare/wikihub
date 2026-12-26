@@ -11,6 +11,7 @@ A Material You Android reader and universal search for Wikipedia, Wiktionary, Wi
 - Unified search with site filter pills and infinite scroll
 - Persistent tabs in a slide-out left pane
 - Reader with images, tables, collapsible sections, working links and media fullscreen
+- Offline downloads for articles, Commons media and whole Wikisource books
 - Optional text-selection popover entry (off by default in Settings)
 - Language selectors, per-service default languages, bookmarks/recents and text size setting
 
