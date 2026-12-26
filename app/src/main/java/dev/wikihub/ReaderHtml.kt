@@ -45,6 +45,8 @@ object ReaderHtml {
                 .replace(onAttrSingle, "")
                 .replace(imgTag, "<img loading=\"lazy\"")
         val scheme = if (colors.background.luminance() < 0.5f) "dark" else "light"
+        val skinTheme =
+            if (scheme == "dark") "skin-theme-clientpref-night" else "skin-theme-clientpref-day"
         val mediaHtml =
             when (media?.type) {
                 "video" ->
@@ -69,7 +71,7 @@ object ReaderHtml {
             }
         return """
 <!DOCTYPE html>
-<html><head>
+<html class="$skinTheme"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <style>
@@ -317,6 +319,53 @@ figcaption, .thumbcaption {
 .mw-parser-output .portable-infobox tr:last-child td,
 .mw-parser-output .portable-infobox tr:last-child th { border-bottom: none !important; }
 .mw-parser-output .infobox img, .mw-parser-output .portable-infobox img { border-radius: 8px; }
+
+/* Portals and current events */
+.mw-parser-output .p-current-events-main {
+  display: block !important; margin: 0 !important;
+}
+.mw-parser-output .p-current-events-events,
+.mw-parser-output .p-current-events-calside {
+  display: block !important; width: 100% !important; max-width: 100% !important;
+  flex: none !important; margin: 0 0 1em !important;
+}
+.mw-parser-output [class*="portal-column-"] {
+  float: none !important; width: 100% !important; max-width: 100% !important;
+}
+.mw-parser-output .p-current-events-news-browser,
+.mw-parser-output .p-current-events-headlines,
+.mw-parser-output .p-current-events-calendar,
+.mw-parser-output .current-events-main,
+.mw-parser-output .current-events-sidebar,
+.mw-parser-output .current-events-sidebar-header,
+.mw-parser-output .current-events-sidebar-about {
+  width: 100% !important; max-width: 100% !important; box-sizing: border-box;
+  background: var(--surface) !important; color: var(--fg) !important;
+  border: 1px solid var(--border) !important; border-radius: 14px !important;
+  overflow: hidden;
+}
+.mw-parser-output .p-current-events-news-browser {
+  display: flex; flex-wrap: wrap; align-items: center; padding: 10px 12px !important;
+}
+.mw-parser-output .p-current-events-news-browser ul { margin: 0; }
+.mw-parser-output .p-current-events-headlines h2,
+.mw-parser-output .p-current-events-headlines .mw-heading2,
+.mw-parser-output .current-events-heading,
+.mw-parser-output .current-events-calendar caption,
+.mw-parser-output .p-current-events-calendar > div,
+.mw-parser-output .current-events-sidebar > div:not(.mw-collapsible-content) {
+  background: var(--surface-high) !important; color: var(--fg) !important;
+  border-color: var(--border) !important;
+}
+.mw-parser-output .current-events-heading {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  border-radius: 8px; padding: 6px 10px;
+}
+.mw-parser-output .current-events-nav a {
+  background: var(--surface-high) !important; color: var(--link) !important;
+  border-radius: 8px;
+}
+.mw-parser-output .current-events-nav { max-width: 100% !important; }
 
 /* Wikisource header and navigation templates */
 .mw-parser-output #ws-data,
